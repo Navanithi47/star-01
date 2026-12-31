@@ -256,6 +256,32 @@ class ClutterDatabaseService {
     return rows.map(FileReference.fromRow).toList(growable: false);
   }
 
+  Future<List<Map<String, Object?>>> getManagedRecoveryEntries() async {
+    return _db.rawQuery('''
+      SELECT
+        h.id AS history_id,
+        h.media_id,
+        h.title,
+        h.operation_type,
+        h.original_bytes,
+        h.processed_bytes,
+        h.is_recoverable,
+        h.is_recovered,
+        h.created_at,
+        m.uri AS media_uri,
+        m.media_type,
+        orig.file_path AS original_path,
+        opt.file_path AS optimized_path
+      FROM processing_history h
+      LEFT JOIN media_items m ON m.id = h.media_id
+      LEFT JOIN file_references orig
+        ON orig.media_id = h.media_id AND orig.role = 'original' AND orig.is_active = 1
+      LEFT JOIN file_references opt
+        ON opt.media_id = h.media_id AND opt.role = 'optimized' AND opt.is_active = 1
+      ORDER BY h.created_at DESC
+    ''');
+  }
+
   Future<List<CompressionSetting>> getCompressionSettings() async {
     final List<Map<String, Object?>> rows = await _db.query(
       'compression_settings',

@@ -242,6 +242,17 @@ class MainActivity : FlutterActivity() {
                         val uris = call.argument<List<String>>("uris") ?: emptyList()
                         handleAuthorizedOriginalDelete(uris, result)
                     }
+                    "checkFileReferenceExists" -> {
+                        val target = call.argument<String>("target") ?: ""
+                        if (target.isBlank()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        mediaExecutor.execute {
+                            val exists = checkTargetReadable(target)
+                            runOnUiThread { result.success(exists) }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -936,6 +947,20 @@ class MainActivity : FlutterActivity() {
     }
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+    private fun checkTargetReadable(target: String): Boolean {
+        return try {
+            if (target.startsWith("content://")) {
+                val uri = Uri.parse(target)
+                contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            } else {
+                val file = File(target)
+                file.exists() && file.canRead()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private fun unregisterMediaObserver() {
         mediaContentObserver?.let {

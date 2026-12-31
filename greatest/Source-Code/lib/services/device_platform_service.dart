@@ -363,4 +363,20 @@ class DevicePlatformService {
       return false;
     }
   }
+
+  /// Verifies whether a content:// URI or local file path is still exposed by Android.
+  Future<bool> checkFileReferenceExists(String target) async {
+    if (target.trim().isEmpty) return false;
+    try {
+      final bool? exists = await _channel.invokeMethod<bool>(
+        'checkFileReferenceExists',
+        <String, Object?>{'target': target},
+      );
+      return exists ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

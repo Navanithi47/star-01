@@ -32,6 +32,7 @@ class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
     final ClutterDatabaseService? db = _database;
     if (db == null) return;
     final List<ProcessingRecord> dbRecords = await db.getHistoryRecords();
+    if (!ref.mounted) return;
     if (dbRecords.isNotEmpty) {
       state = dbRecords;
     }
