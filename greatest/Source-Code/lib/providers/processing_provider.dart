@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants/app_constants.dart';
 import '../models/processing_record.dart';
+import '../services/clutter_database_service.dart';
 import '../services/preferences_service.dart';
 
 final processingHistoryProvider =
@@ -15,11 +16,25 @@ final processingHistoryProvider =
 /// Persists actual media processing and recovery records locally.
 class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
   late final SharedPreferences _preferences;
+  ClutterDatabaseService? _database;
 
   @override
   List<ProcessingRecord> build() {
     _preferences = ref.watch(sharedPreferencesProvider);
+    _database = ref.watch(clutterDatabaseProvider);
+    if (_database != null) {
+      Future<void>.microtask(_loadFromDatabase);
+    }
     return _load();
+  }
+
+  Future<void> _loadFromDatabase() async {
+    final ClutterDatabaseService? db = _database;
+    if (db == null) return;
+    final List<ProcessingRecord> dbRecords = await db.getHistoryRecords();
+    if (dbRecords.isNotEmpty) {
+      state = dbRecords;
+    }
   }
 
   List<ProcessingRecord> _load() {
@@ -42,6 +57,7 @@ class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
 
   Future<void> addRecord(ProcessingRecord record) async {
     state = <ProcessingRecord>[record, ...state];
+    await _database?.insertHistoryRecord(record);
     await _persist();
   }
 
@@ -50,6 +66,7 @@ class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
       for (final ProcessingRecord r in state)
         if (r.id == id) r.copyWith(isRecovered: true, isRecoverable: false) else r,
     ];
+    await _database?.markHistoryRecovered(id);
     await _persist();
   }
 
@@ -58,11 +75,13 @@ class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
       for (final ProcessingRecord r in state)
         if (r.id == id) r.copyWith(isRecoverable: false) else r,
     ];
+    await _database?.markHistoryRecovered(id);
     await _persist();
   }
 
   Future<void> clearHistory() async {
     state = <ProcessingRecord>[];
+    await _database?.clearHistory();
     await _persist();
   }
 

@@ -1,0 +1,129 @@
+import 'package:clutterx/models/processing_record.dart';
+import 'package:clutterx/models/sqlite_models.dart';
+import 'package:clutterx/services/clutter_database_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  sqfliteFfiInit();
+
+  late ClutterDatabaseService db;
+
+  setUp(() async {
+    db = await ClutterDatabaseService.open(
+      factory: databaseFactoryFfi,
+      databasePath: inMemoryDatabasePath,
+    );
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  test('seeds compression settings and switches active preset transactionally',
+      () async {
+    final List<CompressionSetting> settings =
+        await db.getCompressionSettings();
+    expect(settings, hasLength(3));
+    expect(settings.first.id, 'balanced');
+    expect(settings.first.isActive, isTrue);
+
+    await db.setActiveCompressionSetting('space_saver');
+    final List<CompressionSetting> updated = await db.getCompressionSettings();
+    final CompressionSetting active = updated.firstWhere((s) => s.isActive);
+    expect(active.id, 'space_saver');
+    expect(updated.where((s) => s.isActive), hasLength(1));
+  });
+
+  test('enforces active queue uniqueness and records history transactionally',
+      () async {
+    final DateTime now = DateTime.utc(2026, 12, 31);
+    final MediaMetadata media = MediaMetadata(
+      id: 'media-1',
+      uri: 'content://media/1',
+      displayName: 'IMG_001.jpg',
+      mediaType: 'image',
+      sizeBytes: 5000000,
+      capturedAt: now,
+      updatedAt: now,
+    );
+    final FileReference originalRef = FileReference(
+      id: 'ref-orig-1',
+      mediaId: 'media-1',
+      role: 'original',
+      filePath: '/storage/emulated/0/DCIM/IMG_001.jpg',
+      fileSizeBytes: 5000000,
+      createdAt: now,
+    );
+
+    await db.upsertMediaWithOriginalRef(media: media, originalRef: originalRef);
+
+    final QueueJob job = QueueJob(
+      id: 'job-1',
+      mediaId: 'media-1',
+      settingId: 'balanced',
+      operationType: 'compression',
+      status: 'queued',
+      priority: 1,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await db.enqueueJob(job);
+
+    // Duplicate queued job for the same media & operation must fail.
+    await expectLater(
+      db.enqueueJob(
+        QueueJob(
+          id: 'job-duplicate',
+          mediaId: 'media-1',
+          settingId: 'balanced',
+          operationType: 'compression',
+          status: 'queued',
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ),
+      throwsA(isA<DatabaseException>()),
+    );
+
+    final FileReference optimizedRef = FileReference(
+      id: 'ref-opt-1',
+      mediaId: 'media-1',
+      role: 'optimized',
+      filePath: '/data/user/0/com.clutterx.app/files/IMG_001_opt.jpg',
+      fileSizeBytes: 1200000,
+      createdAt: now,
+    );
+    final ProcessingRecord record = ProcessingRecord(
+      id: 'hist-1',
+      title: 'IMG_001.jpg',
+      operationType: 'compression',
+      originalBytes: 5000000,
+      processedBytes: 1200000,
+      isRecoverable: true,
+      createdAt: now,
+    );
+
+    await db.completeQueueJobAndRecordHistory(
+      jobId: 'job-1',
+      optimizedRef: optimizedRef,
+      historyRecord: record,
+    );
+
+    expect(await db.getPendingQueueJobs(), isEmpty);
+    expect(await db.getFileReferences('media-1'), hasLength(2));
+    final List<ProcessingRecord> history = await db.getHistoryRecords();
+    expect(history, hasLength(1));
+    expect(history.first.savedBytes, 3800000);
+
+    await db.markHistoryRecovered('hist-1');
+    final List<ProcessingRecord> afterRecovery = await db.getHistoryRecords();
+    expect(afterRecovery.first.isRecovered, isTrue);
+    expect(afterRecovery.first.isRecoverable, isFalse);
+  });
+
+  test('persists user preferences', () async {
+    await db.setPreference('last_preset', 'balanced');
+    expect(await db.getPreference('last_preset'), 'balanced');
+  });
+}
