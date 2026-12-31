@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../models/device_status.dart';
 import '../models/gallery_media_item.dart';
+import 'storage_calculator.dart';
 
 /// Platform bridge to Android runtime permissions and device health telemetry.
 class DevicePlatformService {
@@ -114,6 +115,19 @@ class DevicePlatformService {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  Future<MediaStorageSummary> getMediaStorageSummary() async {
+    try {
+      final Map<dynamic, dynamic>? raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getMediaStorageSummary');
+      if (raw == null) return MediaStorageSummary.empty();
+      return MediaStorageSummary.fromMap(raw);
+    } on MissingPluginException {
+      return MediaStorageSummary.empty();
+    } on PlatformException {
+      return MediaStorageSummary.empty();
     }
   }
 }

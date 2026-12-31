@@ -83,6 +83,12 @@ void main() {
     expect(find.text('ClutterX'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Smart Compression'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Smart Compression'));
     await tester.pumpAndSettle();
     expect(find.text('Smart Compression'), findsWidgets);
@@ -95,7 +101,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Clutter Items'));
+    await tester.scrollUntilVisible(
+      find.text('Clutter Items'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clutter Items'));
     await tester.pumpAndSettle();
@@ -129,7 +139,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Clutter Items'));
+    await tester.scrollUntilVisible(
+      find.text('Clutter Items'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Clutter Items'));
     await tester.pumpAndSettle();

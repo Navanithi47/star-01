@@ -7,6 +7,8 @@ import '../../models/device_status.dart';
 import '../../models/processing_record.dart';
 import '../../providers/device_provider.dart';
 import '../../providers/processing_provider.dart';
+import '../../providers/storage_breakdown_provider.dart';
+import '../../services/storage_calculator.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/stat_card.dart';
@@ -19,6 +21,7 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
     final ProcessingStats stats = ref.watch(processingStatsProvider);
+    final StorageBreakdown breakdown = ref.watch(storageBreakdownProvider);
     final DeviceConditions conditions = deviceStatus.conditions;
 
     final int totalBytes = conditions.totalStorageBytes;
@@ -72,23 +75,51 @@ class DashboardScreen extends ConsumerWidget {
             children: <Widget>[
               Expanded(
                 child: StatCard(
-                  label: 'Processed',
-                  value: '${stats.totalProcessed}',
-                  icon: Icons.auto_fix_high_outlined,
+                  label: 'Photos',
+                  value: AppFormatters.bytes(breakdown.photoBytes),
+                  icon: Icons.photo_outlined,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: StatCard(
-                  label: 'Space saved',
-                  value: AppFormatters.bytes(stats.totalSavedBytes),
+                  label: 'Videos',
+                  value: AppFormatters.bytes(breakdown.videoBytes),
+                  icon: Icons.videocam_outlined,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: StatCard(
+                  label: 'Potential save',
+                  value: AppFormatters.bytes(breakdown.potentialSavingsBytes),
+                  icon: Icons.auto_awesome_outlined,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: StatCard(
+                  label: 'Optimized',
+                  value: AppFormatters.bytes(breakdown.optimizedCopyBytes),
                   icon: Icons.compress,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: StatCard(
-                  label: 'Recoverable',
+                  label: 'Recovered',
+                  value: AppFormatters.bytes(breakdown.actualRecoveredBytes),
+                  icon: Icons.check_circle_outline,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: StatCard(
+                  label: 'In recovery',
                   value: '${stats.recoverableCount}',
                   icon: Icons.restore_from_trash_outlined,
                 ),

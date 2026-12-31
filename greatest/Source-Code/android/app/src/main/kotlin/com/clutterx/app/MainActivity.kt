@@ -81,6 +81,18 @@ class MainActivity : FlutterActivity() {
                             runOnUiThread { result.success(bytes) }
                         }
                     }
+                    "getMediaStorageSummary" -> {
+                        mediaExecutor.execute {
+                            try {
+                                val summary = queryMediaStorageSummary()
+                                runOnUiThread { result.success(summary) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("MEDIASTORE_SUMMARY_ERROR", e.message, null)
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -429,6 +441,49 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private fun queryMediaStorageSummary(): Map<String, Any> {
+        val collectionUri = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.Files.FileColumns.SIZE
+        )
+        val selection =
+            "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
+        val selectionArgs = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+        )
+
+        var photoCount = 0
+        var photoBytes = 0L
+        var videoCount = 0
+        var videoBytes = 0L
+
+        contentResolver.query(collectionUri, projection, selection, selectionArgs, null)?.use { c ->
+            val typeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+            val sizeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+            while (c.moveToNext()) {
+                val mediaType = c.getInt(typeIdx)
+                val size = c.getLong(sizeIdx).coerceAtLeast(0L)
+                if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO) {
+                    videoCount++
+                    videoBytes += size
+                } else if (mediaType == MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE) {
+                    photoCount++
+                    photoBytes += size
+                }
+            }
+        }
+
+        return mapOf(
+            "photoCount" to photoCount,
+            "photoBytes" to photoBytes,
+            "videoCount" to videoCount,
+            "videoBytes" to videoBytes,
+            "totalAccessibleBytes" to (photoBytes + videoBytes)
+        )
     }
 
     override fun onDestroy() {
