@@ -223,3 +223,30 @@ class SelectedLargeOldUrisNotifier extends Notifier<Set<String>> {
     state = <String>{};
   }
 }
+
+final selectedGalleryPhotoUrisProvider =
+    NotifierProvider<SelectedGalleryPhotoUrisNotifier, Set<String>>(
+      SelectedGalleryPhotoUrisNotifier.new,
+    );
+
+/// User-controlled selection of gallery photos for batch optimization.
+class SelectedGalleryPhotoUrisNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => <String>{};
+
+  void toggle(String uri) {
+    final Set<String> next = Set<String>.from(state);
+    if (!next.add(uri)) {
+      next.remove(uri);
+    }
+    state = next;
+  }
+
+  void selectAll(Iterable<String> uris) {
+    state = Set<String>.from(uris);
+  }
+
+  void clear() {
+    state = <String>{};
+  }
+}

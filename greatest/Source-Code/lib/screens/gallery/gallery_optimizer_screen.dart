@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../models/device_status.dart';
 import '../../models/gallery_media_item.dart';
 import '../../models/processing_record.dart';
+import '../../providers/batch_optimization_provider.dart';
 import '../../providers/device_provider.dart';
 import '../../providers/gallery_scanner_provider.dart';
 import '../../providers/processing_provider.dart';
@@ -50,6 +51,12 @@ class _GalleryOptimizerScreenState
     );
     final LargeOldMediaThresholds thresholds = ref.watch(
       largeOldThresholdsProvider,
+    );
+    final Set<String> selectedPhotoUris = ref.watch(
+      selectedGalleryPhotoUrisProvider,
+    );
+    final BatchOptimizationState batchState = ref.watch(
+      batchOptimizationProvider,
     );
 
     return Scaffold(
@@ -294,8 +301,66 @@ class _GalleryOptimizerScreenState
                   const SizedBox(height: 8),
                 ],
             ] else ...<Widget>[
+              if (batchState.status != BatchJobStatus.idle)
+                _BatchProgressCard(batchState: batchState),
+              Row(
+                children: <Widget>[
+                  Text('${selectedPhotoUris.length} selected'),
+                  const Spacer(),
+                  if (selectedPhotoUris.isNotEmpty && !batchState.isActive)
+                    FilledButton.tonalIcon(
+                      onPressed: () {
+                        final List<GalleryMediaItem> selectedItems = scanState
+                            .items
+                            .where(
+                              (GalleryMediaItem i) =>
+                                  selectedPhotoUris.contains(i.uri),
+                            )
+                            .toList(growable: false);
+                        ref
+                            .read(batchOptimizationProvider.notifier)
+                            .startBatch(selectedItems);
+                      },
+                      icon: const Icon(Icons.auto_fix_high),
+                      label: const Text('Optimize'),
+                    ),
+                  TextButton(
+                    onPressed: () {
+                      final Iterable<String> photoUris = scanState.items
+                          .where((GalleryMediaItem i) => !i.isVideo)
+                          .map((GalleryMediaItem i) => i.uri);
+                      if (selectedPhotoUris.isNotEmpty) {
+                        ref
+                            .read(selectedGalleryPhotoUrisProvider.notifier)
+                            .clear();
+                      } else {
+                        ref
+                            .read(selectedGalleryPhotoUrisProvider.notifier)
+                            .selectAll(photoUris);
+                      }
+                    },
+                    child: Text(
+                      selectedPhotoUris.isNotEmpty ? 'Clear' : 'Select photos',
+                    ),
+                  ),
+                ],
+              ),
               for (final GalleryMediaItem item in scanState.items) ...<Widget>[
-                _GalleryMediaCard(item: item),
+                _GalleryMediaCard(
+                  item: item,
+                  subtitleExtra:
+                      batchState.optimizedUris.contains(item.uri)
+                          ? 'Optimized copy saved'
+                          : null,
+                  isSelected: item.isVideo
+                      ? null
+                      : selectedPhotoUris.contains(item.uri),
+                  onToggleSelect: item.isVideo
+                      ? null
+                      : () => ref
+                            .read(selectedGalleryPhotoUrisProvider.notifier)
+                            .toggle(item.uri),
+                ),
                 const SizedBox(height: 8),
               ],
             ],
@@ -401,6 +466,75 @@ class _GalleryOptimizerScreenState
     photoCtrl.dispose();
     videoCtrl.dispose();
     daysCtrl.dispose();
+  }
+}
+
+class _BatchProgressCard extends ConsumerWidget {
+  const _BatchProgressCard({required this.batchState});
+
+  final BatchOptimizationState batchState;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String statusText = switch (batchState.status) {
+      BatchJobStatus.running =>
+        'Optimizing ${batchState.currentItemName ?? '...'} '
+            '(${batchState.processedCount}/${batchState.totalCount})',
+      BatchJobStatus.paused =>
+        'Paused (${batchState.processedCount}/${batchState.totalCount})',
+      BatchJobStatus.completed =>
+        'Completed: ${batchState.optimizedCount} optimized, '
+            '${batchState.skippedCount} skipped, '
+            'saved ${AppFormatters.bytes(batchState.totalSavedBytes)}',
+      BatchJobStatus.cancelled =>
+        'Cancelled after ${batchState.processedCount}/${batchState.totalCount}',
+      BatchJobStatus.idle => '',
+    };
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(statusText, style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: batchState.progress),
+            if (batchState.isActive) ...<Widget>[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: <Widget>[
+                  TextButton(
+                    onPressed: () {
+                      final notifier = ref.read(
+                        batchOptimizationProvider.notifier,
+                      );
+                      if (batchState.status == BatchJobStatus.paused) {
+                        notifier.resume();
+                      } else {
+                        notifier.pause();
+                      }
+                    },
+                    child: Text(
+                      batchState.status == BatchJobStatus.paused
+                          ? 'Resume'
+                          : 'Pause',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        ref.read(batchOptimizationProvider.notifier).cancel(),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 

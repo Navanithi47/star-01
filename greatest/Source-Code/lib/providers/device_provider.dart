@@ -49,7 +49,9 @@ class DeviceStatusNotifier extends Notifier<DeviceStatusState> {
     final DevicePermissionsStatus previous = state.permissions;
     final DevicePermissionsStatus permissions = await _platform
         .getPermissionsStatus();
+    if (!ref.mounted) return;
     final DeviceConditions conditions = await _platform.getDeviceConditions();
+    if (!ref.mounted) return;
 
     state = DeviceStatusState(
       permissions: permissions,
