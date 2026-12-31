@@ -25,6 +25,13 @@ import android.provider.Settings
 import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -34,6 +41,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -156,6 +164,74 @@ class MainActivity : FlutterActivity() {
                                 runOnUiThread {
                                     result.error("CAPTURE_COMPRESS_ERROR", e.message, null)
                                 }
+                            }
+                        }
+                    }
+                    "enqueueBackgroundCompression" -> {
+                        val jobId = call.argument<String>("jobId") ?: ""
+                        val mediaId = call.argument<Number>("mediaId")?.toLong() ?: 0L
+                        val uriString = call.argument<String>("uri") ?: ""
+                        val title = call.argument<String>("title") ?: "Photo"
+                        val quality = (call.argument<Number>("quality")?.toInt() ?: 88).coerceIn(60, 100)
+                        val maxDimension = call.argument<Number>("maxDimension")?.toInt() ?: 0
+                        val originalBytes = call.argument<Number>("originalBytes")?.toLong() ?: 0L
+
+                        if (jobId.isBlank() || uriString.isBlank()) {
+                            result.error("INVALID_ARGS", "Missing jobId or uri", null)
+                            return@setMethodCallHandler
+                        }
+
+                        val constraints = Constraints.Builder()
+                            .setRequiresBatteryNotLow(true)
+                            .setRequiresStorageNotLow(true)
+                            .build()
+
+                        val input = Data.Builder()
+                            .putString(CompressionWorker.KEY_JOB_ID, jobId)
+                            .putLong(CompressionWorker.KEY_MEDIA_ID, mediaId)
+                            .putString(CompressionWorker.KEY_MEDIA_URI, uriString)
+                            .putString(CompressionWorker.KEY_TITLE, title)
+                            .putInt(CompressionWorker.KEY_QUALITY, quality)
+                            .putInt(CompressionWorker.KEY_MAX_DIMENSION, maxDimension)
+                            .putLong(CompressionWorker.KEY_ORIGINAL_BYTES, originalBytes)
+                            .build()
+
+                        val workRequest = OneTimeWorkRequestBuilder<CompressionWorker>()
+                            .setConstraints(constraints)
+                            .setInputData(input)
+                            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                            .addTag("clutterx_compression")
+                            .build()
+
+                        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                            "clutterx_compress_$mediaId",
+                            ExistingWorkPolicy.KEEP,
+                            workRequest
+                        )
+                        result.success(true)
+                    }
+                    "cancelBackgroundCompression" -> {
+                        val mediaId = call.argument<Number>("mediaId")?.toLong() ?: 0L
+                        WorkManager.getInstance(applicationContext)
+                            .cancelUniqueWork("clutterx_compress_$mediaId")
+                        result.success(true)
+                    }
+                    "getBackgroundWorkStatus" -> {
+                        mediaExecutor.execute {
+                            val statuses = WorkManager.getInstance(applicationContext)
+                                .getWorkInfosByTag("clutterx_compression")
+                                .get()
+                            var queued = 0
+                            var running = 0
+                            for (info in statuses) {
+                                when (info.state) {
+                                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> queued++
+                                    WorkInfo.State.RUNNING -> running++
+                                    else -> {}
+                                }
+                            }
+                            runOnUiThread {
+                                result.success(mapOf("queued" to queued, "running" to running))
                             }
                         }
                     }

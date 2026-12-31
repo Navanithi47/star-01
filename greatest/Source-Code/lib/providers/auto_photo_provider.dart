@@ -158,9 +158,10 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
         ),
       );
       try {
+        final String jobId = const Uuid().v4();
         await db.enqueueJob(
           QueueJob(
-            id: const Uuid().v4(),
+            id: jobId,
             mediaId: mediaKey,
             settingId: 'balanced',
             operationType: 'compression',
@@ -169,6 +170,13 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
             updatedAt: now,
           ),
         );
+        await ref.read(devicePlatformServiceProvider).enqueueBackgroundCompression(
+              jobId: jobId,
+              mediaId: item.mediaId,
+              uri: item.uri,
+              title: item.displayName,
+              originalBytes: item.sizeBytes,
+            );
       } catch (_) {
         // Active queue uniqueness constraint prevents duplicate queued jobs.
       }

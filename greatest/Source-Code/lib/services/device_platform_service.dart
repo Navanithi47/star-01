@@ -288,4 +288,63 @@ class DevicePlatformService {
       );
     }
   }
+
+  Future<bool> enqueueBackgroundCompression({
+    required String jobId,
+    required int mediaId,
+    required String uri,
+    required String title,
+    int quality = 88,
+    int? maxDimension,
+    required int originalBytes,
+  }) async {
+    try {
+      final bool? enqueued = await _channel.invokeMethod<bool>(
+        'enqueueBackgroundCompression',
+        <String, Object?>{
+          'jobId': jobId,
+          'mediaId': mediaId,
+          'uri': uri,
+          'title': title,
+          'quality': quality,
+          'maxDimension': maxDimension ?? 0,
+          'originalBytes': originalBytes,
+        },
+      );
+      return enqueued ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> cancelBackgroundCompression(int mediaId) async {
+    try {
+      await _channel.invokeMethod<bool>(
+        'cancelBackgroundCompression',
+        <String, Object?>{'mediaId': mediaId},
+      );
+    } on MissingPluginException {
+      // No-op on non-Android platforms or tests.
+    } on PlatformException {
+      // Ignore.
+    }
+  }
+
+  Future<Map<String, int>> getBackgroundWorkStatus() async {
+    try {
+      final Map<dynamic, dynamic>? raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>('getBackgroundWorkStatus');
+      if (raw == null) return const <String, int>{'queued': 0, 'running': 0};
+      return <String, int>{
+        'queued': (raw['queued'] as num?)?.toInt() ?? 0,
+        'running': (raw['running'] as num?)?.toInt() ?? 0,
+      };
+    } on MissingPluginException {
+      return const <String, int>{'queued': 0, 'running': 0};
+    } on PlatformException {
+      return const <String, int>{'queued': 0, 'running': 0};
+    }
+  }
 }
