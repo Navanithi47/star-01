@@ -1,0 +1,74 @@
+import 'package:clutterx/app.dart';
+import 'package:clutterx/services/preferences_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets('ClutterX navigates, adds an item, and persists it', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    Widget buildApp() {
+      return ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+        child: const ClutterXApp(),
+      );
+    }
+
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('ClutterX'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Items'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Clutter items'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('items_add_fab')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add clutter'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('add_item_title_field')),
+      'Test clutter item',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('add_item_location_field')),
+      'Test shelf',
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('add_item_save_button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add clutter'), findsNothing);
+    expect(find.text('Test clutter item'), findsOneWidget);
+
+    // Rebuild the app with the same preferences to verify local persistence.
+    await tester.pumpWidget(buildApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Items'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Test clutter item'), findsOneWidget);
+  });
+}
