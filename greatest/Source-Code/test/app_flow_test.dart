@@ -15,6 +15,7 @@ void main() {
 
     Widget buildApp() {
       return ProviderScope(
+        key: UniqueKey(),
         overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
         child: const ClutterXApp(),
       );
@@ -69,6 +70,7 @@ void main() {
 
     Widget buildApp() {
       return ProviderScope(
+        key: UniqueKey(),
         overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
         child: const ClutterXApp(),
       );
@@ -81,12 +83,21 @@ void main() {
     expect(find.text('ClutterX'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
 
+    await tester.tap(find.text('Smart Compression'));
+    await tester.pumpAndSettle();
+    expect(find.text('Smart Compression'), findsWidgets);
+
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationBar),
-        matching: find.text('Items'),
+        matching: find.text('Home'),
       ),
     );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Clutter Items'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clutter Items'));
     await tester.pumpAndSettle();
 
     expect(find.text('Clutter items'), findsOneWidget);
@@ -118,12 +129,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text('Items'),
-      ),
-    );
+    await tester.ensureVisible(find.text('Clutter Items'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clutter Items'));
     await tester.pumpAndSettle();
 
     expect(find.text('Test clutter item'), findsOneWidget);

@@ -3,11 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
-import '../../core/constants/clutter_categories.dart';
-import '../../providers/clutter_providers.dart';
-import '../../utils/category_icons.dart';
-import '../../widgets/clutter_item_card.dart';
-import '../../widgets/empty_state.dart';
+import '../../models/device_status.dart';
+import '../../models/processing_record.dart';
+import '../../providers/device_provider.dart';
+import '../../providers/processing_provider.dart';
+import '../../utils/formatters.dart';
 import '../../widgets/section_header.dart';
 import '../../widgets/stat_card.dart';
 
@@ -17,16 +17,31 @@ class DashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(clutterItemsProvider);
-    final activeItems = ref.watch(activeItemsProvider);
-    final resolvedItems = ref.watch(resolvedItemsProvider);
-    final categoryCounts = ref.watch(categoryCountsProvider);
-    final focusItems = activeItems.take(3).toList(growable: false);
+    final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
+    final ProcessingStats stats = ref.watch(processingStatsProvider);
+    final DeviceConditions conditions = deviceStatus.conditions;
+
+    final int totalBytes = conditions.totalStorageBytes;
+    final int freeBytes = conditions.availableStorageBytes;
+    final int usedBytes = totalBytes > freeBytes ? totalBytes - freeBytes : 0;
+    final double usedFraction = totalBytes > 0
+        ? (usedBytes / totalBytes).clamp(0.0, 1.0)
+        : 0.0;
 
     return Scaffold(
       appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Open navigation menu',
+          icon: const Icon(Icons.menu),
+          onPressed: () => Scaffold.of(context).openDrawer(),
+        ),
         title: const Text(AppConstants.appName),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'History',
+            icon: const Icon(Icons.history),
+            onPressed: () => context.go('/history'),
+          ),
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
@@ -45,94 +60,83 @@ class DashboardScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
         children: <Widget>[
-          _WelcomeCard(onAdd: () => context.push('/add-item')),
+          _StorageOverviewCard(
+            freeBytes: freeBytes,
+            totalBytes: totalBytes,
+            usedFraction: usedFraction,
+            batteryLevel: conditions.batteryLevel,
+            onOptimize: () => context.go('/gallery'),
+          ),
           const SizedBox(height: 16),
           Row(
             children: <Widget>[
               Expanded(
                 child: StatCard(
-                  label: 'Total',
-                  value: '${items.length}',
-                  icon: Icons.inventory_2_outlined,
+                  label: 'Processed',
+                  value: '${stats.totalProcessed}',
+                  icon: Icons.auto_fix_high_outlined,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: StatCard(
-                  label: 'Active',
-                  value: '${activeItems.length}',
-                  icon: Icons.pending_actions_outlined,
+                  label: 'Space saved',
+                  value: AppFormatters.bytes(stats.totalSavedBytes),
+                  icon: Icons.compress,
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: StatCard(
-                  label: 'Sorted',
-                  value: '${resolvedItems.length}',
-                  icon: Icons.check_circle_outline,
+                  label: 'Recoverable',
+                  value: '${stats.recoverableCount}',
+                  icon: Icons.restore_from_trash_outlined,
                 ),
               ),
             ],
           ),
           const SizedBox(height: 24),
           SectionHeader(
-            title: 'Focus list',
-            actionLabel: 'View all',
-            onAction: () => context.go('/items'),
-          ),
-          const SizedBox(height: 8),
-          if (focusItems.isEmpty)
-            EmptyState(
-              icon: Icons.celebration_outlined,
-              title: 'No active clutter',
-              message: 'Add a new item or review your sorted list.',
-              action: FilledButton.icon(
-                onPressed: () => context.push('/add-item'),
-                icon: const Icon(Icons.add),
-                label: const Text('Add item'),
-              ),
-            )
-          else
-            for (final item in focusItems) ...<Widget>[
-              ClutterItemCard(item: item),
-              const SizedBox(height: 8),
-            ],
-          const SizedBox(height: 16),
-          SectionHeader(
-            title: 'Categories',
-            actionLabel: 'Browse',
-            onAction: () => context.go('/categories'),
+            title: 'Tools',
+            actionLabel: 'History',
+            onAction: () => context.go('/history'),
           ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: ClutterCategories.values
-                .map((String category) {
-                  final int count = categoryCounts[category] ?? 0;
-                  return ActionChip(
-                    avatar: Icon(clutterCategoryIcon(category), size: 18),
-                    label: Text('$category · $count'),
-                    onPressed: () {
-                      ref
-                          .read(categoryFilterProvider.notifier)
-                          .setCategory(category);
-                      context.go('/items');
-                    },
-                  );
-                })
-                .toList(growable: false),
-          ),
-          const SizedBox(height: 20),
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.lightbulb_outline),
-              title: const Text('Decluttering tip'),
-              subtitle: const Text(
-                'Sort one drawer, shelf, or corner at a time. Decide quickly, '
-                'label the destination, and update each item in ClutterX.',
+            children: <Widget>[
+              ActionChip(
+                avatar: const Icon(Icons.compress, size: 18),
+                label: const Text('Smart Compression'),
+                onPressed: () => context.go('/compression'),
               ),
-            ),
+              ActionChip(
+                avatar: const Icon(Icons.photo_camera_outlined, size: 18),
+                label: const Text('Camera'),
+                onPressed: () => context.go('/camera'),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.photo_library_outlined, size: 18),
+                label: const Text('Gallery Optimizer'),
+                onPressed: () => context.go('/gallery'),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.restore_from_trash_outlined, size: 18),
+                label: const Text('Recovery'),
+                onPressed: () => context.go('/recovery'),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.inventory_2_outlined, size: 18),
+                label: const Text('Clutter Items'),
+                onPressed: () => context.go('/items'),
+              ),
+              ActionChip(
+                avatar: const Icon(Icons.category_outlined, size: 18),
+                label: const Text('Categories'),
+                onPressed: () => context.go('/categories'),
+              ),
+            ],
           ),
         ],
       ),
@@ -140,10 +144,20 @@ class DashboardScreen extends ConsumerWidget {
   }
 }
 
-class _WelcomeCard extends StatelessWidget {
-  const _WelcomeCard({required this.onAdd});
+class _StorageOverviewCard extends StatelessWidget {
+  const _StorageOverviewCard({
+    required this.freeBytes,
+    required this.totalBytes,
+    required this.usedFraction,
+    required this.batteryLevel,
+    required this.onOptimize,
+  });
 
-  final VoidCallback onAdd;
+  final int freeBytes;
+  final int totalBytes;
+  final double usedFraction;
+  final int batteryLevel;
+  final VoidCallback onOptimize;
 
   @override
   Widget build(BuildContext context) {
@@ -158,24 +172,32 @@ class _WelcomeCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text(
-              'Make room for what matters',
+              '${AppFormatters.bytes(freeBytes)} free',
               style: textTheme.headlineSmall?.copyWith(
                 color: colorScheme.onPrimaryContainer,
                 fontWeight: FontWeight.w800,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              'Track every item as keep, donate, sell, recycle, store, or trash.',
+              'Device storage • ${AppFormatters.bytes(totalBytes)} total'
+              '${batteryLevel >= 0 ? ' • Battery $batteryLevel%' : ''}',
               style: textTheme.bodyMedium?.copyWith(
                 color: colorScheme.onPrimaryContainer,
               ),
             ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: usedFraction,
+              backgroundColor: colorScheme.surface.withAlpha(80),
+              color: colorScheme.primary,
+              borderRadius: BorderRadius.circular(999),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add),
-              label: const Text('Add clutter item'),
+              onPressed: onOptimize,
+              icon: const Icon(Icons.photo_library_outlined),
+              label: const Text('Optimize gallery'),
             ),
           ],
         ),
