@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -24,6 +25,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.time.Instant
 import java.util.concurrent.Executors
 
@@ -89,6 +92,35 @@ class MainActivity : FlutterActivity() {
                             } catch (e: Exception) {
                                 runOnUiThread {
                                     result.error("MEDIASTORE_SUMMARY_ERROR", e.message, null)
+                                }
+                            }
+                        }
+                    }
+                    "compressImageAdaptive" -> {
+                        val uriString = call.argument<String>("uri")
+                        val targetFormat = call.argument<String>("targetFormat") ?: "jpeg"
+                        val quality = (call.argument<Number>("quality")?.toInt() ?: 88).coerceIn(1, 100)
+                        val maxDimension = call.argument<Number>("maxDimension")?.toInt()
+                        val originalBytes = call.argument<Number>("originalBytes")?.toLong() ?: 0L
+                        val mediaId = call.argument<Number>("mediaId")?.toLong() ?: 0L
+                        if (uriString.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Missing media URI", null)
+                            return@setMethodCallHandler
+                        }
+                        mediaExecutor.execute {
+                            try {
+                                val res = executeAdaptiveImageCompression(
+                                    uriString = uriString,
+                                    mediaId = mediaId,
+                                    targetFormat = targetFormat,
+                                    quality = quality,
+                                    maxDimension = maxDimension,
+                                    originalBytes = originalBytes
+                                )
+                                runOnUiThread { result.success(res) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("COMPRESSION_ERROR", e.message, null)
                                 }
                             }
                         }
@@ -485,6 +517,119 @@ class MainActivity : FlutterActivity() {
             "totalAccessibleBytes" to (photoBytes + videoBytes)
         )
     }
+
+    @Suppress("DEPRECATION")
+    private fun executeAdaptiveImageCompression(
+        uriString: String,
+        mediaId: Long,
+        targetFormat: String,
+        quality: Int,
+        maxDimension: Int?,
+        originalBytes: Long
+    ): Map<String, Any?> {
+        val uri = Uri.parse(uriString)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, bounds)
+        }
+
+        val srcWidth = bounds.outWidth
+        val srcHeight = bounds.outHeight
+        if (srcWidth <= 0 || srcHeight <= 0) {
+            return mapOf(
+                "originalBytes" to originalBytes,
+                "compressedBytes" to originalBytes,
+                "outputFormat" to "original",
+                "width" to 0,
+                "height" to 0,
+                "preservedResolution" to true,
+                "preservedTransparency" to true,
+                "skipped" to true,
+                "reason" to "Unable to decode image bounds."
+            )
+        }
+
+        var sampleSize = 1
+        if (maxDimension != null && maxDimension > 0) {
+            val maxEdge = maxOf(srcWidth, srcHeight)
+            while ((maxEdge / sampleSize) > maxDimension) {
+                sampleSize *= 2
+            }
+        }
+
+        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bitmap = contentResolver.openInputStream(uri)?.use { input ->
+            BitmapFactory.decodeStream(input, null, decodeOpts)
+        } ?: return mapOf(
+            "originalBytes" to originalBytes,
+            "compressedBytes" to originalBytes,
+            "outputFormat" to "original",
+            "width" to srcWidth,
+            "height" to srcHeight,
+            "preservedResolution" to true,
+            "preservedTransparency" to true,
+            "skipped" to true,
+            "reason" to "Failed to decode bitmap."
+        )
+
+        val hasAlpha = bitmap.hasAlpha()
+        val outWidth = bitmap.width
+        val outHeight = bitmap.height
+        val preservedResolution = (outWidth == srcWidth && outHeight == srcHeight)
+
+        val (compressFormat, ext, actualQuality, formatName) = when {
+            hasAlpha && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                Quad(Bitmap.CompressFormat.WEBP_LOSSLESS, "webp", 100, "webp_lossless")
+            hasAlpha || targetFormat == "png" ->
+                Quad(Bitmap.CompressFormat.PNG, "png", 100, "png")
+            targetFormat == "webp_lossless" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                Quad(Bitmap.CompressFormat.WEBP_LOSSLESS, "webp", 100, "webp_lossless")
+            targetFormat == "webp_lossy" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                Quad(Bitmap.CompressFormat.WEBP_LOSSY, "webp", quality, "webp_lossy")
+            targetFormat == "webp_lossy" ->
+                Quad(Bitmap.CompressFormat.WEBP, "webp", quality, "webp")
+            else ->
+                Quad(Bitmap.CompressFormat.JPEG, "jpg", quality, "jpeg")
+        }
+
+        val outDir = File(filesDir, "optimized").apply { mkdirs() }
+        val outFile = File(outDir, "opt_${mediaId}_${System.currentTimeMillis()}.$ext")
+        FileOutputStream(outFile).use { fos ->
+            bitmap.compress(compressFormat, actualQuality, fos)
+        }
+        bitmap.recycle()
+
+        val compressedBytes = outFile.length()
+        if (originalBytes > 0L && compressedBytes >= originalBytes) {
+            outFile.delete()
+            return mapOf(
+                "originalBytes" to originalBytes,
+                "compressedBytes" to originalBytes,
+                "outputFormat" to "original",
+                "width" to srcWidth,
+                "height" to srcHeight,
+                "preservedResolution" to true,
+                "preservedTransparency" to true,
+                "skipped" to true,
+                "reason" to "Compressed output was not smaller than original."
+            )
+        }
+
+        return mapOf(
+            "originalBytes" to originalBytes,
+            "compressedBytes" to compressedBytes,
+            "outputFormat" to formatName,
+            "width" to outWidth,
+            "height" to outHeight,
+            "preservedResolution" to preservedResolution,
+            "preservedTransparency" to true,
+            "skipped" to false,
+            "outputPath" to outFile.absolutePath,
+            "reason" to "Compressed with $formatName (Q$actualQuality)."
+        )
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     override fun onDestroy() {
         mediaExecutor.shutdown()

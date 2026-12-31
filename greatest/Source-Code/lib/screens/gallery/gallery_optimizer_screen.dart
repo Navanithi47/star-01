@@ -2,11 +2,15 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../models/device_status.dart';
 import '../../models/gallery_media_item.dart';
+import '../../models/processing_record.dart';
 import '../../providers/device_provider.dart';
 import '../../providers/gallery_scanner_provider.dart';
+import '../../providers/processing_provider.dart';
+import '../../services/adaptive_compression_engine.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/stat_card.dart';
@@ -216,7 +220,62 @@ class _GalleryMediaCard extends ConsumerWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
+        trailing: item.isVideo
+            ? null
+            : IconButton(
+                tooltip: 'Adaptive compress',
+                icon: const Icon(Icons.compress),
+                onPressed: () => _compressPhoto(context, ref, item),
+              ),
       ),
     );
+  }
+
+  Future<void> _compressPhoto(
+    BuildContext context,
+    WidgetRef ref,
+    GalleryMediaItem item,
+  ) async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final bool limitHeavyMedia = ref
+        .read(deviceStatusProvider)
+        .adaptation
+        .limitHeavyMedia;
+    final CompressionPlan plan = AdaptiveCompressionEngine.plan(
+      item: item,
+      limitHeavyMedia: limitHeavyMedia,
+    );
+
+    final AdaptiveCompressionResult result = await ref
+        .read(devicePlatformServiceProvider)
+        .compressImageAdaptive(item: item, plan: plan);
+
+    if (!result.skipped && result.savedBytes > 0) {
+      await ref.read(processingHistoryProvider.notifier).addRecord(
+            ProcessingRecord(
+              id: const Uuid().v4(),
+              title: item.displayName,
+              operationType: 'Adaptive Compression (${result.outputFormat})',
+              originalBytes: result.originalBytes,
+              processedBytes: result.compressedBytes,
+              isRecoverable: true,
+              createdAt: DateTime.now(),
+            ),
+          );
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Saved ${AppFormatters.bytes(result.savedBytes)} '
+            '(${result.outputFormat})',
+          ),
+        ),
+      );
+    } else {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(result.reason ?? plan.reason),
+        ),
+      );
+    }
   }
 }

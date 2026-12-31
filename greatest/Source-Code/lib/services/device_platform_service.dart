@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 
 import '../models/device_status.dart';
 import '../models/gallery_media_item.dart';
+import 'adaptive_compression_engine.dart';
 import 'storage_calculator.dart';
 
 /// Platform bridge to Android runtime permissions and device health telemetry.
@@ -128,6 +129,78 @@ class DevicePlatformService {
       return MediaStorageSummary.empty();
     } on PlatformException {
       return MediaStorageSummary.empty();
+    }
+  }
+
+  Future<AdaptiveCompressionResult> compressImageAdaptive({
+    required GalleryMediaItem item,
+    required CompressionPlan plan,
+  }) async {
+    if (plan.shouldSkip) {
+      return AdaptiveCompressionResult(
+        originalBytes: item.sizeBytes,
+        compressedBytes: item.sizeBytes,
+        outputFormat: 'original',
+        width: item.width ?? 0,
+        height: item.height ?? 0,
+        preservedResolution: true,
+        preservedTransparency: true,
+        skipped: true,
+        reason: plan.reason,
+      );
+    }
+
+    try {
+      final Map<dynamic, dynamic>? raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>(
+            'compressImageAdaptive',
+            <String, Object?>{
+              'uri': item.uri,
+              'mediaId': item.mediaId,
+              'targetFormat': plan.targetFormat,
+              'quality': plan.quality,
+              'maxDimension': plan.maxDimension,
+              'originalBytes': item.sizeBytes,
+            },
+          );
+      if (raw == null) {
+        return AdaptiveCompressionResult(
+          originalBytes: item.sizeBytes,
+          compressedBytes: item.sizeBytes,
+          outputFormat: 'original',
+          width: item.width ?? 0,
+          height: item.height ?? 0,
+          preservedResolution: true,
+          preservedTransparency: true,
+          skipped: true,
+          reason: 'Platform compression unavailable.',
+        );
+      }
+      return AdaptiveCompressionResult.fromMap(raw);
+    } on MissingPluginException {
+      return AdaptiveCompressionResult(
+        originalBytes: item.sizeBytes,
+        compressedBytes: item.sizeBytes,
+        outputFormat: 'original',
+        width: item.width ?? 0,
+        height: item.height ?? 0,
+        preservedResolution: true,
+        preservedTransparency: true,
+        skipped: true,
+        reason: 'Compression requires Android device.',
+      );
+    } on PlatformException catch (e) {
+      return AdaptiveCompressionResult(
+        originalBytes: item.sizeBytes,
+        compressedBytes: item.sizeBytes,
+        outputFormat: 'original',
+        width: item.width ?? 0,
+        height: item.height ?? 0,
+        preservedResolution: true,
+        preservedTransparency: true,
+        skipped: true,
+        reason: e.message ?? 'Compression failed.',
+      );
     }
   }
 }
