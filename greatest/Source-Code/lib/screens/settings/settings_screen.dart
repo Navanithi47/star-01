@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../models/device_status.dart';
 import '../../providers/clutter_providers.dart';
+import '../../providers/device_provider.dart';
 import '../../providers/theme_provider.dart';
 import '../../widgets/confirm_dialog.dart';
 
@@ -13,6 +15,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeMode themeMode = ref.watch(themeModeProvider);
+    final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -106,6 +109,49 @@ class SettingsScreen extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             child: Text(
+              'Permissions & device',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Card(
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_outlined),
+                  title: const Text('Camera access'),
+                  subtitle: Text(_cameraSubtitle(deviceStatus)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _handleCameraTap(context, ref, deviceStatus),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Photos & videos'),
+                  subtitle: Text(_mediaSubtitle(deviceStatus)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _handleMediaTap(context, ref, deviceStatus),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.memory_outlined),
+                  title: const Text('Device health & adaptation'),
+                  subtitle: Text(_deviceHealthSubtitle(deviceStatus)),
+                  trailing: IconButton(
+                    tooltip: 'Refresh device status',
+                    icon: const Icon(Icons.refresh),
+                    onPressed: () =>
+                        ref.read(deviceStatusProvider.notifier).refresh(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
               'About',
               style: textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w800,
@@ -171,5 +217,90 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ],
     );
+  }
+
+  String _cameraSubtitle(DeviceStatusState state) {
+    if (!state.permissions.hasCamera) return 'Camera hardware unavailable';
+    if (state.cameraRevoked) return 'Revoked in settings • Tap to re-enable';
+    return switch (state.permissions.cameraState) {
+      PermissionAccessState.granted => 'Granted • Tap to manage in Settings',
+      PermissionAccessState.denied => 'Denied • Tap to allow camera access',
+      PermissionAccessState.permanentlyDeniedOrUnrequested =>
+        'Not granted • Tap to request or open Settings',
+      PermissionAccessState.unavailable => 'Camera hardware unavailable',
+      PermissionAccessState.selectedOnly => 'Granted',
+    };
+  }
+
+  String _mediaSubtitle(DeviceStatusState state) {
+    if (state.mediaRevoked) return 'Revoked in settings • Tap to re-enable';
+    return switch (state.permissions.mediaState) {
+      PermissionAccessState.granted => 'Full photo & video access',
+      PermissionAccessState.selectedOnly =>
+        'Selected photos/videos only (Android 14+) • Tap to update',
+      PermissionAccessState.denied => 'Denied • Tap to allow media access',
+      PermissionAccessState.permanentlyDeniedOrUnrequested =>
+        'Not granted • Tap to request or open Settings',
+      PermissionAccessState.unavailable => 'Media access unavailable',
+    };
+  }
+
+  String _deviceHealthSubtitle(DeviceStatusState state) {
+    final DeviceConditions c = state.conditions;
+    final DeviceAdaptation a = state.adaptation;
+    final double freeGb = c.availableStorageBytes / (1024 * 1024 * 1024);
+    final String batteryText = c.batteryLevel >= 0
+        ? '${c.batteryLevel}%${c.isCharging ? ' (charging)' : ''}'
+        : 'N/A';
+    final List<String> modes = <String>[
+      if (a.reduceAnimations) 'reduced animations',
+      if (a.limitHeavyMedia) 'low-storage/memory media guard',
+    ];
+    final String adaptationText = modes.isEmpty
+        ? 'Normal mode'
+        : 'Adapted: ${modes.join(', ')}';
+    return 'Free storage: ${freeGb.toStringAsFixed(1)} GB • '
+        'Battery: $batteryText • $adaptationText';
+  }
+
+  Future<void> _handleCameraTap(
+    BuildContext context,
+    WidgetRef ref,
+    DeviceStatusState state,
+  ) async {
+    if (!state.permissions.hasCamera) return;
+    if (state.permissions.isCameraGranted) {
+      await ref.read(deviceStatusProvider.notifier).openAppSettings();
+      return;
+    }
+    final DevicePermissionsStatus updated = await ref
+        .read(deviceStatusProvider.notifier)
+        .requestCamera();
+    if (!updated.isCameraGranted &&
+        updated.cameraState ==
+            PermissionAccessState.permanentlyDeniedOrUnrequested &&
+        context.mounted) {
+      await ref.read(deviceStatusProvider.notifier).openAppSettings();
+    }
+  }
+
+  Future<void> _handleMediaTap(
+    BuildContext context,
+    WidgetRef ref,
+    DeviceStatusState state,
+  ) async {
+    if (state.permissions.mediaState == PermissionAccessState.granted) {
+      await ref.read(deviceStatusProvider.notifier).openAppSettings();
+      return;
+    }
+    final DevicePermissionsStatus updated = await ref
+        .read(deviceStatusProvider.notifier)
+        .requestMedia();
+    if (!updated.hasAnyMediaAccess &&
+        updated.mediaState ==
+            PermissionAccessState.permanentlyDeniedOrUnrequested &&
+        context.mounted) {
+      await ref.read(deviceStatusProvider.notifier).openAppSettings();
+    }
   }
 }

@@ -69,9 +69,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
         _OnboardingHighlight(
           icon: Icons.verified_user_outlined,
-          title: 'No intrusive permissions',
+          title: 'Optional, version-aware permissions',
           description:
-              '${AppConstants.appName} does not request camera, location, or contacts permissions. You can restore samples or clear all data anytime in Settings.',
+              'Camera and photo/video permissions (including Android 14+ selected-media access) are optional and revocable anytime in Settings.',
         ),
       ],
     ),
