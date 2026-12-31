@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 
 import '../models/device_status.dart';
+import '../models/gallery_media_item.dart';
 
 /// Platform bridge to Android runtime permissions and device health telemetry.
 class DevicePlatformService {
@@ -69,6 +70,50 @@ class DevicePlatformService {
       return DeviceConditions.fallback();
     } on PlatformException {
       return DeviceConditions.fallback();
+    }
+  }
+
+  Future<GalleryScanPage> scanGalleryMedia({
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    try {
+      final Map<dynamic, dynamic>? raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>(
+            'scanGalleryMedia',
+            <String, Object?>{'limit': limit, 'offset': offset},
+          );
+      if (raw == null) return GalleryScanPage.empty();
+      return GalleryScanPage.fromMap(raw);
+    } on MissingPluginException {
+      return GalleryScanPage.empty();
+    } on PlatformException {
+      return GalleryScanPage.empty();
+    }
+  }
+
+  Future<Uint8List?> loadMediaThumbnail({
+    required String uri,
+    required int mediaId,
+    required String mediaType,
+    int width = 200,
+    int height = 200,
+  }) async {
+    try {
+      return await _channel.invokeMethod<Uint8List>(
+        'loadMediaThumbnail',
+        <String, Object?>{
+          'uri': uri,
+          'mediaId': mediaId,
+          'mediaType': mediaType,
+          'width': width,
+          'height': height,
+        },
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 }

@@ -1,13 +1,17 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/device_status.dart';
+import '../../models/gallery_media_item.dart';
 import '../../providers/device_provider.dart';
+import '../../providers/gallery_scanner_provider.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/stat_card.dart';
 
-/// Gallery Optimizer screen respecting Android 14+ selected-media access.
+/// Gallery Optimizer screen powered by paginated Android MediaStore scanning.
 class GalleryOptimizerScreen extends ConsumerWidget {
   const GalleryOptimizerScreen({super.key});
 
@@ -16,9 +20,24 @@ class GalleryOptimizerScreen extends ConsumerWidget {
     final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
     final DevicePermissionsStatus permissions = deviceStatus.permissions;
     final DeviceConditions conditions = deviceStatus.conditions;
+    final GalleryScannerState scanState = ref.watch(galleryScannerProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Gallery Optimizer')),
+      appBar: AppBar(
+        title: const Text('Gallery Optimizer'),
+        actions: <Widget>[
+          if (permissions.hasAnyMediaAccess)
+            IconButton(
+              tooltip: 'Scan gallery',
+              icon: const Icon(Icons.refresh),
+              onPressed: scanState.isLoading
+                  ? null
+                  : () => ref
+                        .read(galleryScannerProvider.notifier)
+                        .scanFirstPage(),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: <Widget>[
@@ -58,10 +77,12 @@ class GalleryOptimizerScreen extends ConsumerWidget {
                   final DevicePermissionsStatus updated = await ref
                       .read(deviceStatusProvider.notifier)
                       .requestMedia();
-                  if (!updated.hasAnyMediaAccess &&
-                      updated.mediaState ==
-                          PermissionAccessState
-                              .permanentlyDeniedOrUnrequested) {
+                  if (updated.hasAnyMediaAccess) {
+                    await ref
+                        .read(galleryScannerProvider.notifier)
+                        .scanFirstPage();
+                  } else if (updated.mediaState ==
+                      PermissionAccessState.permanentlyDeniedOrUnrequested) {
                     await ref
                         .read(deviceStatusProvider.notifier)
                         .openAppSettings();
@@ -71,29 +92,130 @@ class GalleryOptimizerScreen extends ConsumerWidget {
                 label: const Text('Grant Media Access'),
               ),
             )
-          else
+          else if (!scanState.hasScannedOnce && !scanState.isLoading)
             EmptyState(
               icon: Icons.auto_awesome_outlined,
               title: permissions.isSelectedMediaOnly
                   ? 'Selected media ready'
                   : 'Gallery access active',
               message: permissions.isSelectedMediaOnly
-                  ? 'Android 14+ selected-media mode is active. Tap below to '
-                        'add more photos or videos.'
-                  : 'Your device gallery is ready for duplicate & large-file '
-                        'optimization.',
+                  ? 'Android 14+ selected-media mode is active. Scan your '
+                        'selected items or add more media.'
+                  : 'Scan your device MediaStore to inspect photos, videos, '
+                        'dimensions, formats, and file sizes.',
+              action: FilledButton.icon(
+                onPressed: () =>
+                    ref.read(galleryScannerProvider.notifier).scanFirstPage(),
+                icon: const Icon(Icons.search),
+                label: const Text('Scan gallery'),
+              ),
+            )
+          else if (scanState.isLoading && scanState.items.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (scanState.items.isEmpty)
+            EmptyState(
+              icon: Icons.photo_library_outlined,
+              title: 'No accessible media found',
+              message: permissions.isSelectedMediaOnly
+                  ? 'No photos or videos are currently selected.'
+                  : 'No photos or videos were returned by MediaStore.',
               action: FilledButton.icon(
                 onPressed: () =>
                     ref.read(deviceStatusProvider.notifier).requestMedia(),
                 icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: Text(
-                  permissions.isSelectedMediaOnly
-                      ? 'Select more media'
-                      : 'Refresh media access',
+                label: const Text('Select media'),
+              ),
+            )
+          else ...<Widget>[
+            for (final GalleryMediaItem item in scanState.items) ...<Widget>[
+              _GalleryMediaCard(item: item),
+              const SizedBox(height: 8),
+            ],
+            if (scanState.hasMore)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: OutlinedButton.icon(
+                  onPressed: scanState.isLoading
+                      ? null
+                      : () => ref
+                            .read(galleryScannerProvider.notifier)
+                            .loadNextPage(),
+                  icon: scanState.isLoading
+                      ? const SizedBox.square(
+                          dimension: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.expand_more),
+                  label: Text(
+                    scanState.isLoading ? 'Loading...' : 'Load more media',
+                  ),
                 ),
               ),
-            ),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _GalleryMediaCard extends ConsumerWidget {
+  const _GalleryMediaCard({required this.item});
+
+  final GalleryMediaItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AsyncValue<Uint8List?> thumbAsync = ref.watch(
+      galleryThumbnailProvider(item),
+    );
+    final ColorScheme colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      child: ListTile(
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: SizedBox(
+            width: 52,
+            height: 52,
+            child: thumbAsync.when(
+              data: (Uint8List? bytes) {
+                if (bytes == null || bytes.isEmpty) {
+                  return Container(
+                    color: colorScheme.secondaryContainer,
+                    child: Icon(
+                      item.isVideo
+                          ? Icons.videocam_outlined
+                          : Icons.image_outlined,
+                    ),
+                  );
+                }
+                return Image.memory(bytes, fit: BoxFit.cover);
+              },
+              loading: () => Container(
+                color: colorScheme.surfaceContainerHighest,
+                child: const Icon(Icons.image_outlined, size: 20),
+              ),
+              error: (_, _) => Container(
+                color: colorScheme.secondaryContainer,
+                child: const Icon(Icons.broken_image_outlined),
+              ),
+            ),
+          ),
+        ),
+        title: Text(
+          item.displayName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          '${item.formatLabel} • ${item.resolutionLabel} • '
+          '${AppFormatters.bytes(item.sizeBytes)} • #${item.mediaId}',
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
       ),
     );
   }

@@ -2,21 +2,30 @@ package com.clutterx.app
 
 import android.Manifest
 import android.app.ActivityManager
+import android.content.ContentResolver
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.StatFs
+import android.provider.MediaStore
 import android.provider.Settings
+import android.util.Size
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -27,6 +36,7 @@ class MainActivity : FlutterActivity() {
 
     private var pendingResult: MethodChannel.Result? = null
     private var pendingAction: String? = null
+    private val mediaExecutor = Executors.newFixedThreadPool(2)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -42,6 +52,35 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "getDeviceConditions" -> result.success(buildDeviceConditions())
+                    "scanGalleryMedia" -> {
+                        val limit = (call.argument<Number>("limit")?.toInt() ?: 30).coerceIn(1, 200)
+                        val offset = (call.argument<Number>("offset")?.toInt() ?: 0).coerceAtLeast(0)
+                        mediaExecutor.execute {
+                            try {
+                                val page = queryMediaStorePage(limit, offset)
+                                runOnUiThread { result.success(page) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("MEDIASTORE_ERROR", e.message, null)
+                                }
+                            }
+                        }
+                    }
+                    "loadMediaThumbnail" -> {
+                        val uriString = call.argument<String>("uri")
+                        val width = (call.argument<Number>("width")?.toInt() ?: 200).coerceIn(48, 512)
+                        val height = (call.argument<Number>("height")?.toInt() ?: 200).coerceIn(48, 512)
+                        val mediaType = call.argument<String>("mediaType") ?: "image"
+                        val mediaId = call.argument<Number>("mediaId")?.toLong() ?: -1L
+                        if (uriString.isNullOrBlank()) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        mediaExecutor.execute {
+                            val bytes = loadThumbnailBytes(uriString, mediaId, mediaType, width, height)
+                            runOnUiThread { result.success(bytes) }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -252,5 +291,148 @@ class MainActivity : FlutterActivity() {
             "isCharging" to isCharging,
             "isPowerSaveMode" to isPowerSaveMode
         )
+    }
+
+    private fun queryMediaStorePage(limit: Int, offset: Int): Map<String, Any> {
+        val collectionUri = MediaStore.Files.getContentUri("external")
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns._ID,
+            MediaStore.Files.FileColumns.DISPLAY_NAME,
+            MediaStore.Files.FileColumns.MEDIA_TYPE,
+            MediaStore.Files.FileColumns.MIME_TYPE,
+            MediaStore.Files.FileColumns.SIZE,
+            MediaStore.Files.FileColumns.WIDTH,
+            MediaStore.Files.FileColumns.HEIGHT,
+            MediaStore.Video.Media.DURATION,
+            MediaStore.Files.FileColumns.DATE_MODIFIED
+        )
+
+        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
+        val selectionArgs = arrayOf(
+            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString()
+        )
+
+        val items = mutableListOf<Map<String, Any?>>()
+        var hasMore = false
+
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val queryArgs = Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                    arrayOf(MediaStore.Files.FileColumns.DATE_MODIFIED)
+                )
+                putInt(
+                    ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                    ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                )
+                putInt(ContentResolver.QUERY_ARG_LIMIT, limit + 1)
+                putInt(ContentResolver.QUERY_ARG_OFFSET, offset)
+            }
+            contentResolver.query(collectionUri, projection, queryArgs, null)
+        } else {
+            val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC LIMIT ${limit + 1} OFFSET $offset"
+            contentResolver.query(collectionUri, projection, selection, selectionArgs, sortOrder)
+        }
+
+        cursor?.use { c ->
+            val idIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns._ID)
+            val nameIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
+            val typeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MEDIA_TYPE)
+            val mimeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
+            val sizeIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+            val widthIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.WIDTH)
+            val heightIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.HEIGHT)
+            val durationIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
+            val dateIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+
+            while (c.moveToNext()) {
+                if (items.size >= limit) {
+                    hasMore = true
+                    break
+                }
+                val mediaId = c.getLong(idIdx)
+                val rawType = c.getInt(typeIdx)
+                val isVideo = rawType == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
+                val baseUri = if (isVideo) {
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+                val contentUri = ContentUris.withAppendedId(baseUri, mediaId).toString()
+                val modifiedSeconds = c.getLong(dateIdx)
+                val capturedAt = Instant.ofEpochSecond(modifiedSeconds).toString()
+
+                items.add(
+                    mapOf(
+                        "mediaId" to mediaId,
+                        "uri" to contentUri,
+                        "displayName" to (c.getString(nameIdx) ?: "media_$mediaId"),
+                        "mediaType" to if (isVideo) "video" else "image",
+                        "mimeType" to c.getString(mimeIdx),
+                        "sizeBytes" to c.getLong(sizeIdx),
+                        "width" to if (c.isNull(widthIdx)) null else c.getInt(widthIdx),
+                        "height" to if (c.isNull(heightIdx)) null else c.getInt(heightIdx),
+                        "durationMs" to if (isVideo && !c.isNull(durationIdx)) c.getLong(durationIdx) else null,
+                        "capturedAt" to capturedAt
+                    )
+                )
+            }
+        }
+
+        return mapOf(
+            "items" to items,
+            "hasMore" to hasMore,
+            "nextOffset" to (offset + items.size)
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun loadThumbnailBytes(
+        uriString: String,
+        mediaId: Long,
+        mediaType: String,
+        width: Int,
+        height: Int
+    ): ByteArray? {
+        return try {
+            val uri = Uri.parse(uriString)
+            val bitmap: Bitmap? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                contentResolver.loadThumbnail(uri, Size(width, height), null)
+            } else if (mediaId >= 0L) {
+                if (mediaType == "video") {
+                    MediaStore.Video.Thumbnails.getThumbnail(
+                        contentResolver,
+                        mediaId,
+                        MediaStore.Video.Thumbnails.MINI_KIND,
+                        null
+                    )
+                } else {
+                    MediaStore.Images.Thumbnails.getThumbnail(
+                        contentResolver,
+                        mediaId,
+                        MediaStore.Images.Thumbnails.MINI_KIND,
+                        null
+                    )
+                }
+            } else {
+                null
+            }
+
+            if (bitmap == null) return null
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
+            bitmap.recycle()
+            out.toByteArray()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    override fun onDestroy() {
+        mediaExecutor.shutdown()
+        super.onDestroy()
     }
 }
