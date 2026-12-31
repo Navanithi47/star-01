@@ -126,6 +126,33 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "compressCapturedFile" -> {
+                        val filePath = call.argument<String>("filePath")
+                        val quality = (call.argument<Number>("quality")?.toInt() ?: 88).coerceIn(1, 100)
+                        val maxDimension = call.argument<Number>("maxDimension")?.toInt()
+                        if (filePath.isNullOrBlank()) {
+                            result.error("INVALID_ARGS", "Missing captured file path", null)
+                            return@setMethodCallHandler
+                        }
+                        mediaExecutor.execute {
+                            try {
+                                val srcFile = File(filePath)
+                                val res = executeAdaptiveImageCompression(
+                                    uriString = Uri.fromFile(srcFile).toString(),
+                                    mediaId = System.currentTimeMillis(),
+                                    targetFormat = "jpeg",
+                                    quality = quality,
+                                    maxDimension = maxDimension,
+                                    originalBytes = srcFile.length()
+                                )
+                                runOnUiThread { result.success(res) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("CAPTURE_COMPRESS_ERROR", e.message, null)
+                                }
+                            }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

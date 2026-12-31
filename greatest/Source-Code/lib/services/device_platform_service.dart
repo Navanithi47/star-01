@@ -225,4 +225,67 @@ class DevicePlatformService {
       );
     }
   }
+
+  Future<AdaptiveCompressionResult> compressCapturedFile({
+    required String filePath,
+    required int originalBytes,
+    int quality = 88,
+    int? maxDimension,
+  }) async {
+    try {
+      final Map<dynamic, dynamic>? raw = await _channel
+          .invokeMethod<Map<dynamic, dynamic>>(
+            'compressCapturedFile',
+            <String, Object?>{
+              'filePath': filePath,
+              'quality': quality,
+              'maxDimension': maxDimension,
+            },
+          );
+      if (raw == null) {
+        return AdaptiveCompressionResult(
+          originalBytes: originalBytes,
+          compressedBytes: originalBytes,
+          outputFormat: 'original',
+          width: 0,
+          height: 0,
+          preservedResolution: true,
+          preservedTransparency: false,
+          verified: false,
+          skipped: true,
+          outputPath: filePath,
+          reason: 'Platform capture compression unavailable; original kept.',
+        );
+      }
+      return AdaptiveCompressionResult.fromMap(raw);
+    } on MissingPluginException {
+      return AdaptiveCompressionResult(
+        originalBytes: originalBytes,
+        compressedBytes: originalBytes,
+        outputFormat: 'original',
+        width: 0,
+        height: 0,
+        preservedResolution: true,
+        preservedTransparency: false,
+        verified: false,
+        skipped: true,
+        outputPath: filePath,
+        reason: 'Capture compression requires Android device.',
+      );
+    } on PlatformException catch (e) {
+      return AdaptiveCompressionResult(
+        originalBytes: originalBytes,
+        compressedBytes: originalBytes,
+        outputFormat: 'original',
+        width: 0,
+        height: 0,
+        preservedResolution: true,
+        preservedTransparency: false,
+        verified: false,
+        skipped: true,
+        outputPath: filePath,
+        reason: e.message ?? 'Capture compression failed.',
+      );
+    }
+  }
 }
