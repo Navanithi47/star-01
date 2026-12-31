@@ -1,4 +1,5 @@
 import 'package:clutterx/app.dart';
+import 'package:clutterx/core/constants/app_constants.dart';
 import 'package:clutterx/services/preferences_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('ClutterX navigates, adds an item, and persists it', (
+  testWidgets('ClutterX shows splash and onboarding on first launch', (
     WidgetTester tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -20,6 +21,61 @@ void main() {
     }
 
     await tester.pumpWidget(buildApp());
+    expect(find.text('Less Clutter. More Space.'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Less Clutter. More Space.'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('onboarding_next_button')),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding_next_button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Find & update items fast'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding_next_button')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Private by design'), findsOneWidget);
+
+    await tester.tap(
+      find.byKey(const ValueKey<String>('onboarding_next_button')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(preferences.getBool(AppConstants.onboardingStorageKey), isTrue);
+
+    // Rebuild the app and verify splash skips onboarding now that it is saved.
+    await tester.pumpWidget(buildApp());
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('ClutterX navigates, adds an item, and persists it', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      AppConstants.onboardingStorageKey: true,
+    });
+    final SharedPreferences preferences = await SharedPreferences.getInstance();
+
+    Widget buildApp() {
+      return ProviderScope(
+        overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+        child: const ClutterXApp(),
+      );
+    }
+
+    await tester.pumpWidget(buildApp());
+    await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
     expect(find.text('ClutterX'), findsOneWidget);
@@ -59,6 +115,7 @@ void main() {
 
     // Rebuild the app with the same preferences to verify local persistence.
     await tester.pumpWidget(buildApp());
+    await tester.pump(const Duration(milliseconds: 1300));
     await tester.pumpAndSettle();
 
     await tester.tap(

@@ -76,4 +76,12 @@ class PreferencesService implements ClutterRepository {
   Future<void> saveThemeMode(ThemeMode mode) async {
     await _preferences.setString(AppConstants.themeStorageKey, mode.name);
   }
+
+  bool loadOnboardingCompleted() {
+    return _preferences.getBool(AppConstants.onboardingStorageKey) ?? false;
+  }
+
+  Future<void> saveOnboardingCompleted(bool completed) async {
+    await _preferences.setBool(AppConstants.onboardingStorageKey, completed);
+  }
 }

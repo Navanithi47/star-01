@@ -7,4 +7,5 @@ abstract final class AppConstants {
 
   static const String itemsStorageKey = 'clutterx.items.v1';
   static const String themeStorageKey = 'clutterx.theme_mode.v1';
+  static const String onboardingStorageKey = 'clutterx.onboarding_completed.v1';
 }

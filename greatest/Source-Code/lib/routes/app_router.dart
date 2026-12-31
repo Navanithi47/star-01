@@ -7,13 +7,27 @@ import '../screens/categories/categories_screen.dart';
 import '../screens/dashboard/dashboard_screen.dart';
 import '../screens/home/home_shell.dart';
 import '../screens/items/items_screen.dart';
+import '../screens/onboarding/onboarding_screen.dart';
 import '../screens/settings/settings_screen.dart';
+import '../screens/splash/splash_screen.dart';
 
 /// Provides the application's route configuration.
 final routerProvider = Provider<GoRouter>((ref) {
   return GoRouter(
-    initialLocation: '/',
+    initialLocation: '/splash',
     routes: <RouteBase>[
+      GoRoute(
+        path: '/splash',
+        builder: (BuildContext context, GoRouterState state) {
+          return const SplashScreen();
+        },
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (BuildContext context, GoRouterState state) {
+          return const OnboardingScreen();
+        },
+      ),
       StatefulShellRoute.indexedStack(
         builder:
             (
