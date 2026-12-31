@@ -6,11 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/constants/app_constants.dart';
+import '../models/app_settings.dart';
 import '../models/gallery_media_item.dart';
 import '../models/sqlite_models.dart';
 import '../services/auto_photo_detector.dart';
 import '../services/clutter_database_service.dart';
 import '../services/preferences_service.dart';
+import 'app_settings_provider.dart';
 import 'batch_optimization_provider.dart';
 import 'device_provider.dart';
 
@@ -107,7 +109,8 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
   }
 
   Future<bool> handleDetectedPhoto(GalleryMediaItem item) async {
-    if (!state.enabled) return false;
+    final AppSettings settings = ref.read(appSettingsProvider);
+    if (!state.enabled || !settings.autoNewPhotoOptimization) return false;
 
     final Set<String> optimizedUris = ref
         .read(batchOptimizationProvider)
@@ -120,6 +123,7 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
     if (!AutoPhotoDetector.isEligibleForAutoQueue(
       item: item,
       seenOrOptimizedUris: seen,
+      settings: settings,
     )) {
       return false;
     }
@@ -175,7 +179,10 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
               mediaId: item.mediaId,
               uri: item.uri,
               title: item.displayName,
+              quality: settings.compressionQuality,
               originalBytes: item.sizeBytes,
+              requiresCharging: settings.chargingOnly,
+              requiresWifi: settings.wifiOnly,
             );
       } catch (_) {
         // Active queue uniqueness constraint prevents duplicate queued jobs.

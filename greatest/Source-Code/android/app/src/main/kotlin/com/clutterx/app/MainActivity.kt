@@ -30,6 +30,7 @@ import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -178,6 +179,8 @@ class MainActivity : FlutterActivity() {
                         val quality = (call.argument<Number>("quality")?.toInt() ?: 88).coerceIn(60, 100)
                         val maxDimension = call.argument<Number>("maxDimension")?.toInt() ?: 0
                         val originalBytes = call.argument<Number>("originalBytes")?.toLong() ?: 0L
+                        val requiresCharging = call.argument<Boolean>("requiresCharging") ?: false
+                        val requiresWifi = call.argument<Boolean>("requiresWifi") ?: false
 
                         if (jobId.isBlank() || uriString.isBlank()) {
                             result.error("INVALID_ARGS", "Missing jobId or uri", null)
@@ -187,6 +190,10 @@ class MainActivity : FlutterActivity() {
                         val constraints = Constraints.Builder()
                             .setRequiresBatteryNotLow(true)
                             .setRequiresStorageNotLow(true)
+                            .setRequiresCharging(requiresCharging)
+                            .setRequiredNetworkType(
+                                if (requiresWifi) NetworkType.UNMETERED else NetworkType.NOT_REQUIRED
+                            )
                             .build()
 
                         val input = Data.Builder()

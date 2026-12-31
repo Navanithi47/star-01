@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/app_settings.dart';
 import '../models/gallery_media_item.dart';
 import '../models/processing_record.dart';
 import '../models/sqlite_models.dart';
@@ -10,6 +11,7 @@ import '../services/adaptive_compression_engine.dart';
 import '../services/clutter_database_service.dart';
 import '../services/device_platform_service.dart';
 import '../services/safe_replacement_service.dart';
+import 'app_settings_provider.dart';
 import 'auto_photo_provider.dart';
 import 'device_provider.dart';
 import 'processing_provider.dart';
@@ -145,8 +147,14 @@ class BatchOptimizationNotifier extends Notifier<BatchOptimizationState> {
 
       state = state.copyWith(currentItemName: item.displayName);
 
-      // Prevent duplicate outputs for already-optimized photos.
-      if (seenOptimized.contains(item.uri)) {
+      final AppSettings settings = ref.read(appSettingsProvider);
+
+      // Prevent duplicate outputs or excluded-folder processing.
+      if (seenOptimized.contains(item.uri) ||
+          settings.isFolderExcluded(
+            bucketName: item.bucketName,
+            relativePath: item.relativePath,
+          )) {
         processed++;
         skipped++;
         state = state.copyWith(
@@ -159,6 +167,8 @@ class BatchOptimizationNotifier extends Notifier<BatchOptimizationState> {
       final CompressionPlan plan = AdaptiveCompressionEngine.plan(
         item: item,
         limitHeavyMedia: limitHeavyMedia,
+        smartSpaceSaver: settings.smartSpaceSaver,
+        qualityOverride: settings.compressionQuality,
       );
       final AdaptiveCompressionResult result = await platform
           .compressImageAdaptive(item: item, plan: plan);
@@ -209,8 +219,9 @@ class BatchOptimizationNotifier extends Notifier<BatchOptimizationState> {
             );
 
         // Only request Android-authorized deletion if explicit replacement is enabled
-        // and the optimized copy passed full verification.
-        final bool replaceEnabled = ref.read(replaceOriginalsProvider);
+        // (Protect Originals is off) and the optimized copy passed full verification.
+        final bool replaceEnabled =
+            !settings.protectOriginals || ref.read(replaceOriginalsProvider);
         if (SafeReplacementService.canRequestOriginalRemoval(
           replacementExplicitlyEnabled: replaceEnabled,
           optimizedResult: result,

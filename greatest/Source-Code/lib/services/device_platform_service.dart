@@ -297,6 +297,8 @@ class DevicePlatformService {
     int quality = 88,
     int? maxDimension,
     required int originalBytes,
+    bool requiresCharging = false,
+    bool requiresWifi = false,
   }) async {
     try {
       final bool? enqueued = await _channel.invokeMethod<bool>(
@@ -309,6 +311,8 @@ class DevicePlatformService {
           'quality': quality,
           'maxDimension': maxDimension ?? 0,
           'originalBytes': originalBytes,
+          'requiresCharging': requiresCharging,
+          'requiresWifi': requiresWifi,
         },
       );
       return enqueued ?? false;

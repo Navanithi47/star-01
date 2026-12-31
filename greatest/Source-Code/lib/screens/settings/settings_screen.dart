@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../models/app_settings.dart';
 import '../../models/device_status.dart';
+import '../../providers/app_settings_provider.dart';
 import '../../providers/auto_photo_provider.dart';
 import '../../providers/backend_sync_provider.dart';
 import '../../providers/clutter_providers.dart';
@@ -22,6 +24,7 @@ class SettingsScreen extends ConsumerWidget {
     final AutoPhotoMonitorState autoPhotoState = ref.watch(
       autoPhotoMonitorProvider,
     );
+    final AppSettings appSettings = ref.watch(appSettingsProvider);
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -170,16 +173,148 @@ class SettingsScreen extends ConsumerWidget {
                 const Divider(height: 1),
                 SwitchListTile(
                   secondary: const Icon(Icons.verified_user_outlined),
-                  title: const Text('Replace originals (Android prompt)'),
+                  title: const Text('Protect Originals'),
                   subtitle: const Text(
-                    'Off keeps originals in Recovery. When on, requests OS confirmation after verification.',
+                    'Keep original photos in Recovery. Disable only to request Android-authorized replacement.',
                   ),
-                  value: ref.watch(replaceOriginalsProvider),
+                  value: appSettings.protectOriginals,
                   onChanged: (bool value) {
                     ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) =>
+                              s.copyWith(protectOriginals: value),
+                        );
+                    ref
                         .read(replaceOriginalsProvider.notifier)
-                        .setEnabled(value);
+                        .setEnabled(!value);
                   },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.auto_fix_high_outlined),
+                  title: const Text('Smart Space Saver'),
+                  subtitle: const Text(
+                    'Automatically adapt compression to photo characteristics.',
+                  ),
+                  value: appSettings.smartSpaceSaver,
+                  onChanged: (bool value) {
+                    ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) => s.copyWith(smartSpaceSaver: value),
+                        );
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.camera_alt_outlined),
+                  title: const Text('ClutterX Camera'),
+                  subtitle: const Text(
+                    'Optimize and verify photos captured inside ClutterX.',
+                  ),
+                  value: appSettings.clutterxCameraEnabled,
+                  onChanged: (bool value) {
+                    ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) =>
+                              s.copyWith(clutterxCameraEnabled: value),
+                        );
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.photo_library_outlined),
+                  title: const Text('Old-gallery optimization'),
+                  subtitle: const Text(
+                    'Include older gallery items during batch optimization.',
+                  ),
+                  value: appSettings.oldGalleryOptimization,
+                  onChanged: (bool value) {
+                    ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) =>
+                              s.copyWith(oldGalleryOptimization: value),
+                        );
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.wifi),
+                  title: const Text('Wi-Fi only'),
+                  subtitle: const Text(
+                    'Restrict background sync and metered tasks to Wi-Fi.',
+                  ),
+                  value: appSettings.wifiOnly,
+                  onChanged: (bool value) {
+                    ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) => s.copyWith(wifiOnly: value),
+                        );
+                  },
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.battery_charging_full),
+                  title: const Text('Charging only'),
+                  subtitle: const Text(
+                    'Run background WorkManager optimization while charging.',
+                  ),
+                  value: appSettings.chargingOnly,
+                  onChanged: (bool value) {
+                    ref
+                        .read(appSettingsProvider.notifier)
+                        .updateSettings(
+                          (AppSettings s) => s.copyWith(chargingOnly: value),
+                        );
+                  },
+                ),
+                const Divider(height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: <Widget>[
+                          const Text('Compression quality'),
+                          Text('${appSettings.compressionQuality}%'),
+                        ],
+                      ),
+                      Slider(
+                        value: appSettings.compressionQuality.toDouble(),
+                        min: 65,
+                        max: 95,
+                        divisions: 6,
+                        label: '${appSettings.compressionQuality}%',
+                        onChanged: (double value) {
+                          ref
+                              .read(appSettingsProvider.notifier)
+                              .updateSettings(
+                                (AppSettings s) => s.copyWith(
+                                  compressionQuality: value.round(),
+                                ),
+                              );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.folder_off_outlined),
+                  title: const Text('Excluded folders'),
+                  subtitle: Text(
+                    appSettings.excludedFolders.isEmpty
+                        ? 'None excluded'
+                        : appSettings.excludedFolders.join(', '),
+                  ),
+                  trailing: const Icon(Icons.add),
+                  onTap: () => _manageExcludedFolders(context, ref, appSettings),
                 ),
               ],
             ),
@@ -433,5 +568,68 @@ class SettingsScreen extends ConsumerWidget {
     if (updated != null && updated.isNotEmpty) {
       await ref.read(backendSyncProvider.notifier).setBaseUrl(updated);
     }
+  }
+
+  Future<void> _manageExcludedFolders(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings current,
+  ) async {
+    final TextEditingController folderCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Exclude folder'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: folderCtrl,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Screenshots or WhatsApp Images',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (current.excludedFolders.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 6,
+                  children: current.excludedFolders
+                      .map(
+                        (String folder) => InputChip(
+                          label: Text(folder),
+                          onDeleted: () {
+                            ref
+                                .read(appSettingsProvider.notifier)
+                                .removeExcludedFolder(folder);
+                            Navigator.of(dialogContext).pop();
+                          },
+                        ),
+                      )
+                      .toList(growable: false),
+                ),
+              ],
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton(
+              onPressed: () {
+                ref
+                    .read(appSettingsProvider.notifier)
+                    .addExcludedFolder(folderCtrl.text);
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        );
+      },
+    );
+    folderCtrl.dispose();
   }
 }

@@ -97,6 +97,8 @@ abstract final class AdaptiveCompressionEngine {
     required GalleryMediaItem item,
     bool hasAlpha = false,
     bool limitHeavyMedia = false,
+    bool smartSpaceSaver = true,
+    int? qualityOverride,
   }) {
     final String format = item.formatLabel.toLowerCase();
     final int w = item.width ?? 0;
@@ -136,11 +138,15 @@ abstract final class AdaptiveCompressionEngine {
         limitHeavyMedia && maxEdge > ultraHighResEdge;
     final int? targetMaxDim = shouldCapResolution ? ultraHighResEdge : null;
 
-    // 4. Choose visually conservative quality based on bytes-per-pixel density.
+    // 4. Choose visually conservative quality based on bytes-per-pixel density
+    //    or user-configured quality preference.
     final double bytesPerPixel = pixels > 0 ? item.sizeBytes / pixels : 0.5;
-    final int quality = bytesPerPixel > 1.2
+    final int adaptiveQuality = bytesPerPixel > 1.2
         ? 86
         : (bytesPerPixel > 0.45 ? 88 : 92);
+    final int quality = qualityOverride != null
+        ? qualityOverride.clamp(65, 95)
+        : (smartSpaceSaver ? adaptiveQuality : 92);
 
     if (format == 'webp') {
       return CompressionPlan(

@@ -1,3 +1,4 @@
+import '../models/app_settings.dart';
 import '../models/gallery_media_item.dart';
 import 'adaptive_compression_engine.dart';
 
@@ -25,10 +26,18 @@ abstract final class AutoPhotoDetector {
   static bool isEligibleForAutoQueue({
     required GalleryMediaItem item,
     required Set<String> seenOrOptimizedUris,
+    AppSettings settings = const AppSettings(),
   }) {
+    if (!settings.autoNewPhotoOptimization) return false;
     if (item.isVideo || item.uri.trim().isEmpty) return false;
     if (seenOrOptimizedUris.contains(item.uri)) return false;
     if (isClutterXGenerated(item)) return false;
+    if (settings.isFolderExcluded(
+      bucketName: item.bucketName,
+      relativePath: item.relativePath,
+    )) {
+      return false;
+    }
     if (item.sizeBytes > 0 &&
         item.sizeBytes < AdaptiveCompressionEngine.minCompressibleBytes) {
       return false;
