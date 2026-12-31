@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../models/device_status.dart';
+import '../../providers/backend_sync_provider.dart';
 import '../../providers/clutter_providers.dart';
 import '../../providers/device_provider.dart';
 import '../../providers/theme_provider.dart';
@@ -16,6 +17,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ThemeMode themeMode = ref.watch(themeModeProvider);
     final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
+    final BackendSyncState syncState = ref.watch(backendSyncProvider);
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -144,6 +146,60 @@ class SettingsScreen extends ConsumerWidget {
                     onPressed: () =>
                         ref.read(deviceStatusProvider.notifier).refresh(),
                   ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              'Cloud & sync (optional)',
+              style: textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Card(
+            child: Column(
+              children: <Widget>[
+                SwitchListTile(
+                  secondary: const Icon(Icons.cloud_off_outlined),
+                  title: const Text('Offline mode'),
+                  subtitle: const Text(
+                    'Run scanning, compression, and storage 100% locally.',
+                  ),
+                  value: syncState.offlineMode,
+                  onChanged: (bool value) {
+                    ref
+                        .read(backendSyncProvider.notifier)
+                        .setOfflineMode(value);
+                  },
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.link),
+                  title: const Text('Backend URL'),
+                  subtitle: Text(syncState.baseUrl),
+                  trailing: const Icon(Icons.edit_outlined),
+                  onTap: () =>
+                      _editBackendUrl(context, ref, syncState.baseUrl),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.sync),
+                  title: const Text('Sync status'),
+                  subtitle: Text(syncState.lastStatusMessage),
+                  trailing: syncState.isSyncing
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : FilledButton.tonal(
+                          onPressed: () =>
+                              ref.read(backendSyncProvider.notifier).syncNow(),
+                          child: const Text('Sync'),
+                        ),
                 ),
               ],
             ),
@@ -301,6 +357,47 @@ class SettingsScreen extends ConsumerWidget {
             PermissionAccessState.permanentlyDeniedOrUnrequested &&
         context.mounted) {
       await ref.read(deviceStatusProvider.notifier).openAppSettings();
+    }
+  }
+
+  Future<void> _editBackendUrl(
+    BuildContext context,
+    WidgetRef ref,
+    String currentUrl,
+  ) async {
+    final TextEditingController controller = TextEditingController(
+      text: currentUrl,
+    );
+    final String? updated = await showDialog<String>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Backend API URL'),
+          content: TextField(
+            controller: controller,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              hintText: 'https://api.clutterx.app',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+    controller.dispose();
+    if (updated != null && updated.isNotEmpty) {
+      await ref.read(backendSyncProvider.notifier).setBaseUrl(updated);
     }
   }
 }

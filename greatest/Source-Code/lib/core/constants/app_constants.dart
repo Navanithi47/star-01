@@ -10,4 +10,15 @@ abstract final class AppConstants {
   static const String onboardingStorageKey = 'clutterx.onboarding_completed.v1';
   static const String processingHistoryStorageKey =
       'clutterx.processing_history.v1';
+  static const String apiBaseUrlStorageKey = 'clutterx.api_base_url.v1';
+  static const String offlineModeStorageKey = 'clutterx.offline_mode.v1';
+
+  static const String defaultApiBaseUrl = String.fromEnvironment(
+    'CLUTTERX_API_URL',
+    defaultValue: 'https://api.clutterx.app',
+  );
+  static const String defaultApiKey = String.fromEnvironment(
+    'CLUTTERX_API_KEY',
+    defaultValue: '',
+  );
 }
