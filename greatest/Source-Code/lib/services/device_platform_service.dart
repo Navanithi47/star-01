@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../models/device_status.dart';
 import '../models/gallery_media_item.dart';
 import 'adaptive_compression_engine.dart';
+import 'compression_verifier.dart';
 import 'storage_calculator.dart';
 
 /// Platform bridge to Android runtime permissions and device health telemetry.
@@ -176,7 +177,28 @@ class DevicePlatformService {
           reason: 'Platform compression unavailable.',
         );
       }
-      return AdaptiveCompressionResult.fromMap(raw);
+      final AdaptiveCompressionResult rawResult =
+          AdaptiveCompressionResult.fromMap(raw);
+      final CompressionVerificationReport report = CompressionVerifier.verify(
+        source: item,
+        plan: plan,
+        result: rawResult,
+      );
+      if (!report.passed) {
+        return AdaptiveCompressionResult(
+          originalBytes: item.sizeBytes,
+          compressedBytes: item.sizeBytes,
+          outputFormat: 'original',
+          width: item.width ?? 0,
+          height: item.height ?? 0,
+          preservedResolution: true,
+          preservedTransparency: true,
+          verified: false,
+          skipped: true,
+          reason: report.failureReason,
+        );
+      }
+      return rawResult;
     } on MissingPluginException {
       return AdaptiveCompressionResult(
         originalBytes: item.sizeBytes,

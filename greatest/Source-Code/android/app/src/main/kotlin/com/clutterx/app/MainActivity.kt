@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
@@ -544,9 +545,27 @@ class MainActivity : FlutterActivity() {
                 "height" to 0,
                 "preservedResolution" to true,
                 "preservedTransparency" to true,
+                "orientationPreserved" to true,
+                "appliedQuality" to quality,
+                "verified" to false,
                 "skipped" to true,
                 "reason" to "Unable to decode image bounds."
             )
+        }
+
+        val srcOrientation: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    ExifInterface(input).getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL
+                    )
+                } ?: ExifInterface.ORIENTATION_NORMAL
+            } catch (_: Exception) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+        } else {
+            ExifInterface.ORIENTATION_NORMAL
         }
 
         var sampleSize = 1
@@ -600,6 +619,24 @@ class MainActivity : FlutterActivity() {
         bitmap.recycle()
 
         val compressedBytes = outFile.length()
+        if (!outFile.exists() || !outFile.canRead() || compressedBytes <= 0L) {
+            outFile.delete()
+            return mapOf(
+                "originalBytes" to originalBytes,
+                "compressedBytes" to originalBytes,
+                "outputFormat" to "original",
+                "width" to srcWidth,
+                "height" to srcHeight,
+                "preservedResolution" to true,
+                "preservedTransparency" to true,
+                "orientationPreserved" to true,
+                "appliedQuality" to actualQuality,
+                "verified" to false,
+                "skipped" to true,
+                "reason" to "Optimized file was unreadable or empty; original preserved."
+            )
+        }
+
         if (originalBytes > 0L && compressedBytes >= originalBytes) {
             outFile.delete()
             return mapOf(
@@ -610,8 +647,59 @@ class MainActivity : FlutterActivity() {
                 "height" to srcHeight,
                 "preservedResolution" to true,
                 "preservedTransparency" to true,
+                "orientationPreserved" to true,
+                "appliedQuality" to actualQuality,
+                "verified" to false,
                 "skipped" to true,
                 "reason" to "Compressed output was not smaller than original."
+            )
+        }
+
+        var orientationPreserved = true
+        if (srcOrientation != ExifInterface.ORIENTATION_NORMAL && formatName == "jpeg") {
+            try {
+                val outExif = ExifInterface(outFile.absolutePath)
+                outExif.setAttribute(ExifInterface.TAG_ORIENTATION, srcOrientation.toString())
+                outExif.saveAttributes()
+                val verifyOrientation = ExifInterface(outFile.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+                orientationPreserved = (verifyOrientation == srcOrientation)
+            } catch (_: Exception) {
+                orientationPreserved = false
+            }
+        }
+
+        val verifyBitmap = try {
+            BitmapFactory.decodeFile(outFile.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+        val decodeOk = verifyBitmap != null &&
+            verifyBitmap.width == outWidth &&
+            verifyBitmap.height == outHeight
+        verifyBitmap?.recycle()
+
+        if (!decodeOk || !orientationPreserved) {
+            outFile.delete()
+            return mapOf(
+                "originalBytes" to originalBytes,
+                "compressedBytes" to originalBytes,
+                "outputFormat" to "original",
+                "width" to srcWidth,
+                "height" to srcHeight,
+                "preservedResolution" to true,
+                "preservedTransparency" to true,
+                "orientationPreserved" to orientationPreserved,
+                "appliedQuality" to actualQuality,
+                "verified" to false,
+                "skipped" to true,
+                "reason" to if (!decodeOk) {
+                    "Corrupted or dimension-mismatched output rejected; original preserved."
+                } else {
+                    "Orientation verification failed; original preserved."
+                }
             )
         }
 
@@ -623,9 +711,12 @@ class MainActivity : FlutterActivity() {
             "height" to outHeight,
             "preservedResolution" to preservedResolution,
             "preservedTransparency" to true,
+            "orientationPreserved" to orientationPreserved,
+            "appliedQuality" to actualQuality,
+            "verified" to true,
             "skipped" to false,
             "outputPath" to outFile.absolutePath,
-            "reason" to "Compressed with $formatName (Q$actualQuality)."
+            "reason" to "Verified $formatName (Q$actualQuality)."
         )
     }
 

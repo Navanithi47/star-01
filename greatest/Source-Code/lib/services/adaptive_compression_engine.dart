@@ -42,6 +42,9 @@ class AdaptiveCompressionResult {
     required this.preservedResolution,
     required this.preservedTransparency,
     required this.skipped,
+    this.verified = false,
+    this.orientationPreserved = true,
+    this.appliedQuality = 100,
     this.outputPath,
     this.reason,
   });
@@ -56,6 +59,9 @@ class AdaptiveCompressionResult {
       preservedResolution: map['preservedResolution'] as bool? ?? true,
       preservedTransparency: map['preservedTransparency'] as bool? ?? true,
       skipped: map['skipped'] as bool? ?? true,
+      verified: map['verified'] as bool? ?? false,
+      orientationPreserved: map['orientationPreserved'] as bool? ?? true,
+      appliedQuality: (map['appliedQuality'] as num?)?.toInt() ?? 100,
       outputPath: map['outputPath'] as String?,
       reason: map['reason'] as String?,
     );
@@ -69,11 +75,14 @@ class AdaptiveCompressionResult {
   final bool preservedResolution;
   final bool preservedTransparency;
   final bool skipped;
+  final bool verified;
+  final bool orientationPreserved;
+  final int appliedQuality;
   final String? outputPath;
   final String? reason;
 
   int get savedBytes =>
-      (!skipped && originalBytes > compressedBytes)
+      (!skipped && verified && originalBytes > compressedBytes)
           ? originalBytes - compressedBytes
           : 0;
 }
