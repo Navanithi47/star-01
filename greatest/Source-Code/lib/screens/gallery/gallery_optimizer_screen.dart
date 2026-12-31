@@ -11,20 +11,36 @@ import '../../providers/device_provider.dart';
 import '../../providers/gallery_scanner_provider.dart';
 import '../../providers/processing_provider.dart';
 import '../../services/adaptive_compression_engine.dart';
+import '../../services/screenshot_detector.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/stat_card.dart';
 
+enum _GalleryTab { allMedia, screenshots }
+
 /// Gallery Optimizer screen powered by paginated Android MediaStore scanning.
-class GalleryOptimizerScreen extends ConsumerWidget {
+class GalleryOptimizerScreen extends ConsumerStatefulWidget {
   const GalleryOptimizerScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<GalleryOptimizerScreen> createState() =>
+      _GalleryOptimizerScreenState();
+}
+
+class _GalleryOptimizerScreenState
+    extends ConsumerState<GalleryOptimizerScreen> {
+  _GalleryTab _tab = _GalleryTab.allMedia;
+
+  @override
+  Widget build(BuildContext context) {
     final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
     final DevicePermissionsStatus permissions = deviceStatus.permissions;
     final DeviceConditions conditions = deviceStatus.conditions;
     final GalleryScannerState scanState = ref.watch(galleryScannerProvider);
+    final List<ScreenshotMatch> screenshots = ref.watch(
+      detectedScreenshotsProvider,
+    );
+    final Set<String> selectedUris = ref.watch(selectedScreenshotUrisProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -134,9 +150,77 @@ class GalleryOptimizerScreen extends ConsumerWidget {
               ),
             )
           else ...<Widget>[
-            for (final GalleryMediaItem item in scanState.items) ...<Widget>[
-              _GalleryMediaCard(item: item),
-              const SizedBox(height: 8),
+            SegmentedButton<_GalleryTab>(
+              segments: <ButtonSegment<_GalleryTab>>[
+                ButtonSegment<_GalleryTab>(
+                  value: _GalleryTab.allMedia,
+                  label: Text('All (${scanState.items.length})'),
+                ),
+                ButtonSegment<_GalleryTab>(
+                  value: _GalleryTab.screenshots,
+                  label: Text('Screenshots (${screenshots.length})'),
+                ),
+              ],
+              selected: <_GalleryTab>{_tab},
+              showSelectedIcon: false,
+              onSelectionChanged: (Set<_GalleryTab> selection) {
+                setState(() => _tab = selection.first);
+              },
+            ),
+            const SizedBox(height: 12),
+            if (_tab == _GalleryTab.screenshots) ...<Widget>[
+              if (screenshots.isEmpty)
+                const EmptyState(
+                  icon: Icons.screenshot_outlined,
+                  title: 'No screenshots detected',
+                  message:
+                      'Detected screenshots from your Screenshots folder or '
+                      'screen-resolution PNGs will appear here for manual review.',
+                )
+              else ...<Widget>[
+                Row(
+                  children: <Widget>[
+                    Text('${selectedUris.length} selected'),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () {
+                        if (selectedUris.length == screenshots.length) {
+                          ref
+                              .read(selectedScreenshotUrisProvider.notifier)
+                              .clear();
+                        } else {
+                          ref
+                              .read(selectedScreenshotUrisProvider.notifier)
+                              .selectAll(
+                                screenshots.map((m) => m.item.uri),
+                              );
+                        }
+                      },
+                      child: Text(
+                        selectedUris.length == screenshots.length
+                            ? 'Clear'
+                            : 'Select all',
+                      ),
+                    ),
+                  ],
+                ),
+                for (final ScreenshotMatch match in screenshots) ...<Widget>[
+                  _GalleryMediaCard(
+                    item: match.item,
+                    subtitleExtra: match.reasons.join(' • '),
+                    isSelected: selectedUris.contains(match.item.uri),
+                    onToggleSelect: () => ref
+                        .read(selectedScreenshotUrisProvider.notifier)
+                        .toggle(match.item.uri),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              ],
+            ] else ...<Widget>[
+              for (final GalleryMediaItem item in scanState.items) ...<Widget>[
+                _GalleryMediaCard(item: item),
+                const SizedBox(height: 8),
+              ],
             ],
             if (scanState.hasMore)
               Padding(
@@ -166,9 +250,17 @@ class GalleryOptimizerScreen extends ConsumerWidget {
 }
 
 class _GalleryMediaCard extends ConsumerWidget {
-  const _GalleryMediaCard({required this.item});
+  const _GalleryMediaCard({
+    required this.item,
+    this.subtitleExtra,
+    this.isSelected,
+    this.onToggleSelect,
+  });
 
   final GalleryMediaItem item;
+  final String? subtitleExtra;
+  final bool? isSelected;
+  final VoidCallback? onToggleSelect;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -179,35 +271,46 @@ class _GalleryMediaCard extends ConsumerWidget {
 
     return Card(
       child: ListTile(
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 52,
-            height: 52,
-            child: thumbAsync.when(
-              data: (Uint8List? bytes) {
-                if (bytes == null || bytes.isEmpty) {
-                  return Container(
-                    color: colorScheme.secondaryContainer,
-                    child: Icon(
-                      item.isVideo
-                          ? Icons.videocam_outlined
-                          : Icons.image_outlined,
-                    ),
-                  );
-                }
-                return Image.memory(bytes, fit: BoxFit.cover);
-              },
-              loading: () => Container(
-                color: colorScheme.surfaceContainerHighest,
-                child: const Icon(Icons.image_outlined, size: 20),
+        onTap: onToggleSelect,
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (isSelected != null)
+              Checkbox(
+                value: isSelected,
+                onChanged: (_) => onToggleSelect?.call(),
               ),
-              error: (_, _) => Container(
-                color: colorScheme.secondaryContainer,
-                child: const Icon(Icons.broken_image_outlined),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                width: 52,
+                height: 52,
+                child: thumbAsync.when(
+                  data: (Uint8List? bytes) {
+                    if (bytes == null || bytes.isEmpty) {
+                      return Container(
+                        color: colorScheme.secondaryContainer,
+                        child: Icon(
+                          item.isVideo
+                              ? Icons.videocam_outlined
+                              : Icons.image_outlined,
+                        ),
+                      );
+                    }
+                    return Image.memory(bytes, fit: BoxFit.cover);
+                  },
+                  loading: () => Container(
+                    color: colorScheme.surfaceContainerHighest,
+                    child: const Icon(Icons.image_outlined, size: 20),
+                  ),
+                  error: (_, _) => Container(
+                    color: colorScheme.secondaryContainer,
+                    child: const Icon(Icons.broken_image_outlined),
+                  ),
+                ),
               ),
             ),
-          ),
+          ],
         ),
         title: Text(
           item.displayName,
@@ -216,8 +319,9 @@ class _GalleryMediaCard extends ConsumerWidget {
         ),
         subtitle: Text(
           '${item.formatLabel} • ${item.resolutionLabel} • '
-          '${AppFormatters.bytes(item.sizeBytes)} • #${item.mediaId}',
-          maxLines: 2,
+          '${AppFormatters.bytes(item.sizeBytes)} • #${item.mediaId}'
+          '${subtitleExtra != null ? '\n$subtitleExtra' : ''}',
+          maxLines: 3,
           overflow: TextOverflow.ellipsis,
         ),
         trailing: item.isVideo

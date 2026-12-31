@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/gallery_media_item.dart';
 import '../services/device_platform_service.dart';
+import '../services/screenshot_detector.dart';
 import 'device_provider.dart';
 
 class GalleryScannerState {
@@ -123,3 +124,37 @@ final galleryThumbnailProvider = FutureProvider.family<Uint8List?, GalleryMediaI
     );
   },
 );
+
+final detectedScreenshotsProvider = Provider<List<ScreenshotMatch>>((ref) {
+  final List<GalleryMediaItem> items = ref.watch(
+    galleryScannerProvider.select((s) => s.items),
+  );
+  return ScreenshotDetector.detectAll(items);
+});
+
+final selectedScreenshotUrisProvider =
+    NotifierProvider<SelectedScreenshotUrisNotifier, Set<String>>(
+      SelectedScreenshotUrisNotifier.new,
+    );
+
+/// User-controlled selection of detected screenshots (never auto-deletes).
+class SelectedScreenshotUrisNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => <String>{};
+
+  void toggle(String uri) {
+    final Set<String> next = Set<String>.from(state);
+    if (!next.add(uri)) {
+      next.remove(uri);
+    }
+    state = next;
+  }
+
+  void selectAll(Iterable<String> uris) {
+    state = Set<String>.from(uris);
+  }
+
+  void clear() {
+    state = <String>{};
+  }
+}

@@ -340,7 +340,7 @@ class MainActivity : FlutterActivity() {
 
     private fun queryMediaStorePage(limit: Int, offset: Int): Map<String, Any> {
         val collectionUri = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
+        val projectionList = mutableListOf(
             MediaStore.Files.FileColumns._ID,
             MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.MEDIA_TYPE,
@@ -349,8 +349,13 @@ class MainActivity : FlutterActivity() {
             MediaStore.Files.FileColumns.WIDTH,
             MediaStore.Files.FileColumns.HEIGHT,
             MediaStore.Video.Media.DURATION,
-            MediaStore.Files.FileColumns.DATE_MODIFIED
+            MediaStore.Files.FileColumns.DATE_MODIFIED,
+            MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            projectionList.add(MediaStore.Files.FileColumns.RELATIVE_PATH)
+        }
+        val projection = projectionList.toTypedArray()
 
         val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? OR ${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
         val selectionArgs = arrayOf(
@@ -392,6 +397,12 @@ class MainActivity : FlutterActivity() {
             val heightIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.HEIGHT)
             val durationIdx = c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)
             val dateIdx = c.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
+            val bucketIdx = c.getColumnIndex(MediaStore.Files.FileColumns.BUCKET_DISPLAY_NAME)
+            val relPathIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                c.getColumnIndex(MediaStore.Files.FileColumns.RELATIVE_PATH)
+            } else {
+                -1
+            }
 
             while (c.moveToNext()) {
                 if (items.size >= limit) {
@@ -421,6 +432,8 @@ class MainActivity : FlutterActivity() {
                         "width" to if (c.isNull(widthIdx)) null else c.getInt(widthIdx),
                         "height" to if (c.isNull(heightIdx)) null else c.getInt(heightIdx),
                         "durationMs" to if (isVideo && !c.isNull(durationIdx)) c.getLong(durationIdx) else null,
+                        "bucketName" to if (bucketIdx >= 0 && !c.isNull(bucketIdx)) c.getString(bucketIdx) else null,
+                        "relativePath" to if (relPathIdx >= 0 && !c.isNull(relPathIdx)) c.getString(relPathIdx) else null,
                         "capturedAt" to capturedAt
                     )
                 )

@@ -10,6 +10,8 @@ class GalleryMediaItem {
     this.width,
     this.height,
     this.durationMs,
+    this.bucketName,
+    this.relativePath,
     required this.capturedAt,
   });
 
@@ -25,6 +27,8 @@ class GalleryMediaItem {
       width: (map['width'] as num?)?.toInt(),
       height: (map['height'] as num?)?.toInt(),
       durationMs: (map['durationMs'] as num?)?.toInt(),
+      bucketName: map['bucketName'] as String?,
+      relativePath: map['relativePath'] as String?,
       capturedAt: capturedRaw == null
           ? DateTime.now()
           : DateTime.tryParse(capturedRaw) ?? DateTime.now(),
@@ -40,6 +44,8 @@ class GalleryMediaItem {
   final int? width;
   final int? height;
   final int? durationMs;
+  final String? bucketName;
+  final String? relativePath;
   final DateTime capturedAt;
 
   bool get isVideo => mediaType == 'video';
