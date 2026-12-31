@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
 import '../core/seed_data.dart';
 import '../models/clutter_item.dart';
+import 'clutter_repository.dart';
 
 /// Provides the initialized [SharedPreferences] instance to the app.
 ///
@@ -21,12 +22,18 @@ final preferencesServiceProvider = Provider<PreferencesService>((ref) {
   return PreferencesService(ref.watch(sharedPreferencesProvider));
 });
 
+/// Active [ClutterRepository] used by item state providers.
+final clutterRepositoryProvider = Provider<ClutterRepository>((ref) {
+  return ref.watch(preferencesServiceProvider);
+});
+
 /// Local-first persistence for clutter items and theme preference.
-class PreferencesService {
+class PreferencesService implements ClutterRepository {
   PreferencesService(this._preferences);
 
   final SharedPreferences _preferences;
 
+  @override
   List<ClutterItem> loadItems() {
     final String? raw = _preferences.getString(AppConstants.itemsStorageKey);
 
@@ -48,6 +55,7 @@ class PreferencesService {
     }
   }
 
+  @override
   Future<void> saveItems(List<ClutterItem> items) async {
     final String encoded = jsonEncode(
       items.map((ClutterItem item) => item.toJson()).toList(),

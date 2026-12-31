@@ -2,13 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/constants/clutter_categories.dart';
 import '../../models/clutter_item.dart';
 import '../../providers/clutter_providers.dart';
+import '../../widgets/category_filter_bar.dart';
 import '../../widgets/clutter_item_card.dart';
 import '../../widgets/empty_state.dart';
-
-enum ItemStatusFilter { all, active, resolved }
 
 /// Searchable list of all clutter items.
 class ItemsScreen extends ConsumerStatefulWidget {
@@ -20,8 +18,12 @@ class ItemsScreen extends ConsumerStatefulWidget {
 
 class _ItemsScreenState extends ConsumerState<ItemsScreen> {
   final TextEditingController _searchController = TextEditingController();
-  String _query = '';
-  ItemStatusFilter _statusFilter = ItemStatusFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.text = ref.read(itemSearchQueryProvider);
+  }
 
   @override
   void dispose() {
@@ -29,38 +31,14 @@ class _ItemsScreenState extends ConsumerState<ItemsScreen> {
     super.dispose();
   }
 
-  bool _matchesQuery(ClutterItem item, String query) {
-    if (query.isEmpty) return true;
-
-    return item.title.toLowerCase().contains(query) ||
-        item.category.toLowerCase().contains(query) ||
-        item.location.toLowerCase().contains(query) ||
-        (item.note?.toLowerCase().contains(query) ?? false);
-  }
-
-  bool _matchesStatus(ClutterItem item) {
-    return switch (_statusFilter) {
-      ItemStatusFilter.all => true,
-      ItemStatusFilter.active => !item.isResolved,
-      ItemStatusFilter.resolved => item.isResolved,
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
-    final List<ClutterItem> allItems = ref.watch(clutterItemsProvider);
     final String? categoryFilter = ref.watch(categoryFilterProvider);
-    final String query = _query.trim().toLowerCase();
-
-    final List<ClutterItem> filteredItems = allItems
-        .where((ClutterItem item) {
-          final bool matchesCategory =
-              categoryFilter == null || item.category == categoryFilter;
-          return matchesCategory &&
-              _matchesStatus(item) &&
-              _matchesQuery(item, query);
-        })
-        .toList(growable: false);
+    final String query = ref.watch(itemSearchQueryProvider);
+    final ItemStatusFilter statusFilter = ref.watch(itemStatusFilterProvider);
+    final List<ClutterItem> filteredItems = ref.watch(
+      filteredClutterItemsProvider,
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Clutter items')),
@@ -79,18 +57,20 @@ class _ItemsScreenState extends ConsumerState<ItemsScreen> {
             child: TextField(
               key: const ValueKey<String>('items_search_field'),
               controller: _searchController,
-              onChanged: (String value) => setState(() => _query = value),
+              onChanged: (String value) {
+                ref.read(itemSearchQueryProvider.notifier).setQuery(value);
+              },
               decoration: InputDecoration(
                 hintText: 'Search title, category, location, or note',
                 prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
+                suffixIcon: query.isEmpty
                     ? null
                     : IconButton(
                         tooltip: 'Clear search',
                         icon: const Icon(Icons.close),
                         onPressed: () {
                           _searchController.clear();
-                          setState(() => _query = '');
+                          ref.read(itemSearchQueryProvider.notifier).clear();
                         },
                       ),
                 border: const OutlineInputBorder(),
@@ -116,48 +96,22 @@ class _ItemsScreenState extends ConsumerState<ItemsScreen> {
                     label: Text('Sorted'),
                   ),
                 ],
-                selected: <ItemStatusFilter>{_statusFilter},
+                selected: <ItemStatusFilter>{statusFilter},
                 showSelectedIcon: false,
                 onSelectionChanged: (Set<ItemStatusFilter> selection) {
-                  setState(() => _statusFilter = selection.first);
+                  ref
+                      .read(itemStatusFilterProvider.notifier)
+                      .setStatus(selection.first);
                 },
               ),
             ),
           ),
           const SizedBox(height: 12),
-          SizedBox(
-            height: 44,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: const Text('All categories'),
-                    selected: categoryFilter == null,
-                    onSelected: (_) {
-                      ref
-                          .read(categoryFilterProvider.notifier)
-                          .setCategory(null);
-                    },
-                  ),
-                ),
-                for (final String category in ClutterCategories.values)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(category),
-                      selected: categoryFilter == category,
-                      onSelected: (_) {
-                        ref
-                            .read(categoryFilterProvider.notifier)
-                            .setCategory(category);
-                      },
-                    ),
-                  ),
-              ],
-            ),
+          CategoryFilterBar(
+            selectedCategory: categoryFilter,
+            onSelected: (String? category) {
+              ref.read(categoryFilterProvider.notifier).setCategory(category);
+            },
           ),
           const SizedBox(height: 8),
           Expanded(

@@ -72,6 +72,12 @@ final routerProvider = Provider<GoRouter>((ref) {
           return const AddItemScreen();
         },
       ),
+      GoRoute(
+        path: '/edit-item/:id',
+        builder: (BuildContext context, GoRouterState state) {
+          return AddItemScreen(itemId: state.pathParameters['id']);
+        },
+      ),
     ],
   );
 });

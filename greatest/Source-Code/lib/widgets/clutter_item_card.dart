@@ -1,40 +1,28 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/clutter_item.dart';
 import '../providers/clutter_providers.dart';
 import '../utils/formatters.dart';
+import 'confirm_dialog.dart';
 
-/// Displays one clutter item and provides quick resolve/delete actions.
+/// Displays one clutter item and provides quick resolve, edit, and delete actions.
 class ClutterItemCard extends ConsumerWidget {
   const ClutterItemCard({super.key, required this.item});
 
   final ClutterItem item;
 
   Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
-    final bool? confirmed = await showDialog<bool>(
+    final bool confirmed = await showConfirmDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('Delete item?'),
-          content: Text(
-            'Remove “${item.title}” from ClutterX? This action cannot be undone.',
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      title: 'Delete item?',
+      message:
+          'Remove “${item.title}” from ClutterX? This action cannot be undone.',
+      confirmLabel: 'Delete',
     );
 
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(clutterItemsProvider.notifier).removeItem(item.id);
     }
   }
@@ -47,6 +35,7 @@ class ClutterItemCard extends ConsumerWidget {
 
     return Card(
       child: ListTile(
+        onTap: () => context.push('/edit-item/${item.id}'),
         leading: Checkbox(
           value: item.isResolved,
           onChanged: (_) {

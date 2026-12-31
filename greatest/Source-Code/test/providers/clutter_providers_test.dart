@@ -21,5 +21,21 @@ void main() {
 
     await container.read(clutterItemsProvider.notifier).resetToSamples();
     expect(container.read(clutterItemsProvider), hasLength(4));
+
+    final firstId = container.read(clutterItemsProvider).first.id;
+    await container
+        .read(clutterItemsProvider.notifier)
+        .updateItem(
+          itemId: firstId,
+          title: 'Updated cables',
+          category: 'Donate',
+          location: 'Office box',
+          note: 'Tested working',
+        );
+    final updated = container.read(clutterItemByIdProvider(firstId));
+    expect(updated?.title, 'Updated cables');
+    expect(updated?.category, 'Donate');
+    expect(updated?.location, 'Office box');
+    expect(updated?.note, 'Tested working');
   });
 }

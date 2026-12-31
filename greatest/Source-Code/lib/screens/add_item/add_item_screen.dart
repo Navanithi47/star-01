@@ -3,11 +3,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/clutter_categories.dart';
+import '../../models/clutter_item.dart';
 import '../../providers/clutter_providers.dart';
 
-/// Form screen for creating a new clutter item.
+/// Form screen for creating a new clutter item or editing an existing one.
 class AddItemScreen extends ConsumerStatefulWidget {
-  const AddItemScreen({super.key});
+  const AddItemScreen({super.key, this.itemId});
+
+  final String? itemId;
 
   @override
   ConsumerState<AddItemScreen> createState() => _AddItemScreenState();
@@ -21,6 +24,30 @@ class _AddItemScreenState extends ConsumerState<AddItemScreen> {
 
   String _category = ClutterCategories.keep;
   bool _isSaving = false;
+  bool _initialized = false;
+
+  bool get _isEditing => widget.itemId != null;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+
+    if (widget.itemId != null) {
+      final ClutterItem? existing = ref.read(
+        clutterItemByIdProvider(widget.itemId!),
+      );
+      if (existing != null) {
+        _titleController.text = existing.title;
+        _locationController.text = existing.location;
+        _noteController.text = existing.note ?? '';
+        _category = ClutterCategories.values.contains(existing.category)
+            ? existing.category
+            : ClutterCategories.keep;
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -35,14 +62,25 @@ class _AddItemScreenState extends ConsumerState<AddItemScreen> {
 
     setState(() => _isSaving = true);
 
-    await ref
-        .read(clutterItemsProvider.notifier)
-        .addItem(
-          title: _titleController.text,
-          category: _category,
-          location: _locationController.text,
-          note: _noteController.text,
-        );
+    final ClutterItemsNotifier notifier = ref.read(
+      clutterItemsProvider.notifier,
+    );
+    if (_isEditing) {
+      await notifier.updateItem(
+        itemId: widget.itemId!,
+        title: _titleController.text,
+        category: _category,
+        location: _locationController.text,
+        note: _noteController.text,
+      );
+    } else {
+      await notifier.addItem(
+        title: _titleController.text,
+        category: _category,
+        location: _locationController.text,
+        note: _noteController.text,
+      );
+    }
 
     if (!mounted) return;
     context.pop();
@@ -51,7 +89,7 @@ class _AddItemScreenState extends ConsumerState<AddItemScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Add clutter')),
+      appBar: AppBar(title: Text(_isEditing ? 'Edit clutter' : 'Add clutter')),
       body: Form(
         key: _formKey,
         child: ListView(

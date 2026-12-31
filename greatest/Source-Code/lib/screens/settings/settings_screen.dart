@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants/app_constants.dart';
 import '../../providers/clutter_providers.dart';
 import '../../providers/theme_provider.dart';
+import '../../widgets/confirm_dialog.dart';
 
 /// App preferences, local data actions, and about information.
 class SettingsScreen extends ConsumerWidget {
@@ -139,30 +140,16 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _confirmClearAll(BuildContext context, WidgetRef ref) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
 
-    final bool? confirmed = await showDialog<bool>(
+    final bool confirmed = await showConfirmDialog(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return AlertDialog(
-          title: const Text('Clear all items?'),
-          content: const Text(
-            'This removes all clutter items stored locally on this device. '
-            'This action cannot be undone.',
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Clear all'),
-            ),
-          ],
-        );
-      },
+      title: 'Clear all items?',
+      message:
+          'This removes all clutter items stored locally on this device. '
+          'This action cannot be undone.',
+      confirmLabel: 'Clear all',
     );
 
-    if (confirmed == true) {
+    if (confirmed) {
       await ref.read(clutterItemsProvider.notifier).clearAll();
       messenger.showSnackBar(
         const SnackBar(content: Text('All items cleared.')),
