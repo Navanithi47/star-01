@@ -6,6 +6,7 @@ import 'device_provider.dart';
 import 'processing_provider.dart';
 
 final mediaStorageSummaryProvider = FutureProvider<MediaStorageSummary>((ref) {
+  ref.watch(processingHistoryProvider);
   final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
   if (!deviceStatus.permissions.hasAnyMediaAccess) {
     return MediaStorageSummary.empty();

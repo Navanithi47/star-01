@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../models/app_settings.dart';
 import '../../models/device_status.dart';
 import '../../models/processing_record.dart';
+import '../../providers/app_settings_provider.dart';
 import '../../providers/device_provider.dart';
 import '../../providers/processing_provider.dart';
 import '../../services/adaptive_compression_engine.dart';
@@ -166,18 +168,22 @@ class _CameraCaptureScreenState extends ConsumerState<CameraCaptureScreen> {
           .read(deviceStatusProvider)
           .adaptation
           .limitHeavyMedia;
+      final AppSettings settings = ref.read(appSettingsProvider);
 
       final AdaptiveCompressionResult result = await ref
           .read(devicePlatformServiceProvider)
           .compressCapturedFile(
             filePath: captured.path,
             originalBytes: originalBytes,
-            quality: 88,
+            quality: settings.compressionQuality,
             maxDimension: limitHeavyMedia ? 4096 : null,
           );
 
       final String summary;
-      if (!result.skipped && result.verified && result.savedBytes > 0) {
+      if (settings.clutterxCameraEnabled &&
+          !result.skipped &&
+          result.verified &&
+          result.savedBytes > 0) {
         await ref.read(processingHistoryProvider.notifier).addRecord(
               ProcessingRecord(
                 id: const Uuid().v4(),
