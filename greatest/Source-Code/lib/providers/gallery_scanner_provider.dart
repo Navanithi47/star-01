@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/gallery_media_item.dart';
 import '../services/device_platform_service.dart';
+import '../services/large_old_media_detector.dart';
 import '../services/screenshot_detector.dart';
 import 'device_provider.dart';
 
@@ -139,6 +140,70 @@ final selectedScreenshotUrisProvider =
 
 /// User-controlled selection of detected screenshots (never auto-deletes).
 class SelectedScreenshotUrisNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => <String>{};
+
+  void toggle(String uri) {
+    final Set<String> next = Set<String>.from(state);
+    if (!next.add(uri)) {
+      next.remove(uri);
+    }
+    state = next;
+  }
+
+  void selectAll(Iterable<String> uris) {
+    state = Set<String>.from(uris);
+  }
+
+  void clear() {
+    state = <String>{};
+  }
+}
+
+final largeOldThresholdsProvider =
+    NotifierProvider<LargeOldThresholdsNotifier, LargeOldMediaThresholds>(
+      LargeOldThresholdsNotifier.new,
+    );
+
+/// Configurable size and age thresholds for large/old media detection.
+class LargeOldThresholdsNotifier extends Notifier<LargeOldMediaThresholds> {
+  @override
+  LargeOldMediaThresholds build() => const LargeOldMediaThresholds();
+
+  void update({
+    int? largePhotoMb,
+    int? largeVideoMb,
+    int? olderThanDays,
+  }) {
+    state = state.copyWith(
+      largePhotoBytes: largePhotoMb != null
+          ? largePhotoMb * 1024 * 1024
+          : null,
+      largeVideoBytes: largeVideoMb != null
+          ? largeVideoMb * 1024 * 1024
+          : null,
+      olderThanDays: olderThanDays,
+    );
+  }
+}
+
+final largeOldMediaMatchesProvider = Provider<List<LargeOldMediaMatch>>((ref) {
+  final List<GalleryMediaItem> items = ref.watch(
+    galleryScannerProvider.select((s) => s.items),
+  );
+  final LargeOldMediaThresholds thresholds = ref.watch(
+    largeOldThresholdsProvider,
+  );
+  return LargeOldMediaDetector.detectAll(items, thresholds: thresholds);
+});
+
+final selectedLargeOldUrisProvider =
+    NotifierProvider<SelectedLargeOldUrisNotifier, Set<String>>(
+      SelectedLargeOldUrisNotifier.new,
+    );
+
+/// User-controlled selection of large/old media (never modifies originals silently).
+class SelectedLargeOldUrisNotifier extends Notifier<Set<String>> {
   @override
   Set<String> build() => <String>{};
 

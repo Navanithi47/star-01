@@ -11,12 +11,13 @@ import '../../providers/device_provider.dart';
 import '../../providers/gallery_scanner_provider.dart';
 import '../../providers/processing_provider.dart';
 import '../../services/adaptive_compression_engine.dart';
+import '../../services/large_old_media_detector.dart';
 import '../../services/screenshot_detector.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/stat_card.dart';
 
-enum _GalleryTab { allMedia, screenshots }
+enum _GalleryTab { allMedia, screenshots, largeOld }
 
 /// Gallery Optimizer screen powered by paginated Android MediaStore scanning.
 class GalleryOptimizerScreen extends ConsumerStatefulWidget {
@@ -41,6 +42,15 @@ class _GalleryOptimizerScreenState
       detectedScreenshotsProvider,
     );
     final Set<String> selectedUris = ref.watch(selectedScreenshotUrisProvider);
+    final List<LargeOldMediaMatch> largeOldMatches = ref.watch(
+      largeOldMediaMatchesProvider,
+    );
+    final Set<String> selectedLargeOldUris = ref.watch(
+      selectedLargeOldUrisProvider,
+    );
+    final LargeOldMediaThresholds thresholds = ref.watch(
+      largeOldThresholdsProvider,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -160,6 +170,10 @@ class _GalleryOptimizerScreenState
                   value: _GalleryTab.screenshots,
                   label: Text('Screenshots (${screenshots.length})'),
                 ),
+                ButtonSegment<_GalleryTab>(
+                  value: _GalleryTab.largeOld,
+                  label: Text('Large/Old (${largeOldMatches.length})'),
+                ),
               ],
               selected: <_GalleryTab>{_tab},
               showSelectedIcon: false,
@@ -216,6 +230,69 @@ class _GalleryOptimizerScreenState
                   const SizedBox(height: 8),
                 ],
               ],
+            ] else if (_tab == _GalleryTab.largeOld) ...<Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      '${selectedLargeOldUris.length} selected • '
+                      '>=${thresholds.largePhotoBytes ~/ (1024 * 1024)}MB photo, '
+                      '>=${thresholds.largeVideoBytes ~/ (1024 * 1024)}MB video, '
+                      '>=${thresholds.olderThanDays}d',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Configure thresholds',
+                    icon: const Icon(Icons.tune),
+                    onPressed: () =>
+                        _configureThresholds(context, ref, thresholds),
+                  ),
+                  if (largeOldMatches.isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        if (selectedLargeOldUris.length ==
+                            largeOldMatches.length) {
+                          ref
+                              .read(selectedLargeOldUrisProvider.notifier)
+                              .clear();
+                        } else {
+                          ref
+                              .read(selectedLargeOldUrisProvider.notifier)
+                              .selectAll(
+                                largeOldMatches.map((m) => m.item.uri),
+                              );
+                        }
+                      },
+                      child: Text(
+                        selectedLargeOldUris.length == largeOldMatches.length
+                            ? 'Clear'
+                            : 'Select all',
+                      ),
+                    ),
+                ],
+              ),
+              if (largeOldMatches.isEmpty)
+                const EmptyState(
+                  icon: Icons.manage_search_outlined,
+                  title: 'No large or old media matched',
+                  message:
+                      'Adjust your size or age thresholds with the tune icon '
+                      'to review older or larger photos and videos.',
+                )
+              else
+                for (final LargeOldMediaMatch match
+                    in largeOldMatches) ...<Widget>[
+                  _GalleryMediaCard(
+                    item: match.item,
+                    subtitleExtra: match.reasons.join(' • '),
+                    isSelected: selectedLargeOldUris.contains(match.item.uri),
+                    onToggleSelect: () => ref
+                        .read(selectedLargeOldUrisProvider.notifier)
+                        .toggle(match.item.uri),
+                  ),
+                  const SizedBox(height: 8),
+                ],
             ] else ...<Widget>[
               for (final GalleryMediaItem item in scanState.items) ...<Widget>[
                 _GalleryMediaCard(item: item),
@@ -246,6 +323,84 @@ class _GalleryOptimizerScreenState
         ],
       ),
     );
+  }
+
+  Future<void> _configureThresholds(
+    BuildContext context,
+    WidgetRef ref,
+    LargeOldMediaThresholds current,
+  ) async {
+    final TextEditingController photoCtrl = TextEditingController(
+      text: '${current.largePhotoBytes ~/ (1024 * 1024)}',
+    );
+    final TextEditingController videoCtrl = TextEditingController(
+      text: '${current.largeVideoBytes ~/ (1024 * 1024)}',
+    );
+    final TextEditingController daysCtrl = TextEditingController(
+      text: '${current.olderThanDays}',
+    );
+
+    final bool? saved = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          title: const Text('Large & old thresholds'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: photoCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Large photo (MB)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: videoCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Large video (MB)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: daysCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Older than (days)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Apply'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (saved == true) {
+      ref.read(largeOldThresholdsProvider.notifier).update(
+            largePhotoMb: int.tryParse(photoCtrl.text.trim()),
+            largeVideoMb: int.tryParse(videoCtrl.text.trim()),
+            olderThanDays: int.tryParse(daysCtrl.text.trim()),
+          );
+    }
+
+    photoCtrl.dispose();
+    videoCtrl.dispose();
+    daysCtrl.dispose();
   }
 }
 
