@@ -154,4 +154,84 @@ describe('ClutterX Backend API', () => {
     const badJsonBody = await badJson.json();
     assert.equal(badJsonBody.error.code, 'INVALID_JSON');
   });
+
+  it('rejects personal media content fields and preserves monotonic recovery', async () => {
+    const rejectContent = await fetch(`${baseUrl}/metadata`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': 'test-secret-key',
+      },
+      body: JSON.stringify({
+        deviceId: 'pixel-9-pro',
+        items: [
+          {
+            mediaId: 'm-2',
+            displayName: 'private.jpg',
+            mediaType: 'image',
+            sizeBytes: 1000,
+            capturedAt: '2026-12-31T10:00:00.000Z',
+            fileBytes: 'base64-secret-photo',
+          },
+        ],
+      }),
+    });
+    assert.equal(rejectContent.status, 400);
+
+    await fetch(`${baseUrl}/sync/push`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': 'test-secret-key',
+      },
+      body: JSON.stringify({
+        deviceId: 'pixel-9-pro',
+        records: [
+          {
+            id: 'rec-conflict',
+            title: 'Newest',
+            operationType: 'compression',
+            originalBytes: 2000,
+            processedBytes: 800,
+            isRecoverable: false,
+            isRecovered: true,
+            createdAt: '2026-12-31T10:00:00.000Z',
+            updatedAt: '2026-12-31T12:00:00.000Z',
+          },
+        ],
+      }),
+    });
+
+    await fetch(`${baseUrl}/sync/push`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': 'test-secret-key',
+      },
+      body: JSON.stringify({
+        deviceId: 'pixel-9-pro',
+        records: [
+          {
+            id: 'rec-conflict',
+            title: 'Stale',
+            operationType: 'compression',
+            originalBytes: 2000,
+            processedBytes: 1200,
+            isRecoverable: true,
+            isRecovered: false,
+            createdAt: '2026-12-31T10:00:00.000Z',
+            updatedAt: '2026-12-31T11:00:00.000Z',
+          },
+        ],
+      }),
+    });
+
+    const pullRes = await fetch(`${baseUrl}/sync/pull?deviceId=pixel-9-pro`, {
+      headers: { 'x-api-key': 'test-secret-key' },
+    });
+    const pullBody = await pullRes.json();
+    const rec = pullBody.records.find((r) => r.record_id === 'rec-conflict');
+    assert.equal(rec.title, 'Newest');
+    assert.equal(rec.is_recovered, 1);
+  });
 });

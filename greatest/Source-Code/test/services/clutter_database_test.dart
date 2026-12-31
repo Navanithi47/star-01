@@ -126,4 +126,60 @@ void main() {
     await db.setPreference('last_preset', 'balanced');
     expect(await db.getPreference('last_preset'), 'balanced');
   });
+
+  test('prevents duplicate sync records and resolves conflicts safely',
+      () async {
+    final DateTime t1 = DateTime.utc(2026, 12, 31, 10, 0);
+    final DateTime t2 = DateTime.utc(2026, 12, 31, 11, 0);
+
+    await db.insertHistoryRecord(
+      ProcessingRecord(
+        id: 'sync-1',
+        title: 'Local pending edit',
+        operationType: 'compression',
+        originalBytes: 3000,
+        processedBytes: 1000,
+        isRecoverable: false,
+        isRecovered: true,
+        createdAt: t1,
+        updatedAt: t2,
+      ),
+    );
+
+    expect(await db.getPendingSyncHistory(), hasLength(1));
+
+    // Remote older record must not overwrite newer local pending edit,
+    // and remote new record is inserted without duplicating sync-1.
+    await db.mergeRemoteSyncRecords(<ProcessingRecord>[
+      ProcessingRecord(
+        id: 'sync-1',
+        title: 'Stale remote title',
+        operationType: 'compression',
+        originalBytes: 3000,
+        processedBytes: 1500,
+        isRecoverable: true,
+        isRecovered: false,
+        createdAt: t1,
+        updatedAt: t1,
+      ),
+      ProcessingRecord(
+        id: 'sync-2',
+        title: 'Remote synced item',
+        operationType: 'gallery_optimize',
+        originalBytes: 5000,
+        processedBytes: 2000,
+        createdAt: t1,
+        updatedAt: t2,
+      ),
+    ]);
+
+    final List<ProcessingRecord> all = await db.getHistoryRecords();
+    expect(all, hasLength(2));
+    final ProcessingRecord localWin = all.firstWhere((r) => r.id == 'sync-1');
+    expect(localWin.title, 'Local pending edit');
+    expect(localWin.isRecovered, isTrue);
+
+    await db.markHistorySynced(<String>['sync-1']);
+    expect(await db.getPendingSyncHistory(), isEmpty);
+  });
 }

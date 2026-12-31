@@ -136,6 +136,7 @@ class BackendApiService {
               'isRecoverable': r.isRecoverable,
               'isRecovered': r.isRecovered,
               'createdAt': r.createdAt.toUtc().toIso8601String(),
+              'updatedAt': r.effectiveUpdatedAt.toUtc().toIso8601String(),
             },
           )
           .toList(growable: false),

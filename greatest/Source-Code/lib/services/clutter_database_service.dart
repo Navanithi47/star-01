@@ -13,7 +13,7 @@ final clutterDatabaseProvider = Provider<ClutterDatabaseService?>((ref) => null)
 class ClutterDatabaseService {
   ClutterDatabaseService(this._db);
 
-  static const int schemaVersion = 1;
+  static const int schemaVersion = 2;
   static const String databaseFileName = 'clutterx.db';
 
   final Database _db;
@@ -38,6 +38,23 @@ class ClutterDatabaseService {
         onCreate: (Database db, int version) async {
           await _createSchema(db);
           await _seedDefaultCompressionSettings(db);
+        },
+        onUpgrade: (Database db, int oldVersion, int newVersion) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              "ALTER TABLE processing_history ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
+            );
+            await db.execute(
+              "ALTER TABLE processing_history ADD COLUMN sync_state TEXT NOT NULL DEFAULT 'pending'",
+            );
+            await db.execute(
+              'UPDATE processing_history SET updated_at = created_at',
+            );
+            await db.execute(
+              'CREATE INDEX IF NOT EXISTS idx_history_sync_state '
+              'ON processing_history(sync_state)',
+            );
+          }
         },
       ),
     );
@@ -140,7 +157,9 @@ class ClutterDatabaseService {
         processed_bytes INTEGER NOT NULL,
         is_recoverable INTEGER NOT NULL DEFAULT 0,
         is_recovered INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        sync_state TEXT NOT NULL DEFAULT 'pending'
       )
     ''');
     await db.execute(
@@ -150,6 +169,10 @@ class ClutterDatabaseService {
     await db.execute(
       'CREATE INDEX idx_history_recoverable '
       'ON processing_history(is_recoverable, is_recovered)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_history_sync_state '
+      'ON processing_history(sync_state)',
     );
 
     await db.execute('''
@@ -306,6 +329,8 @@ class ClutterDatabaseService {
           'is_recoverable': historyRecord.isRecoverable ? 1 : 0,
           'is_recovered': historyRecord.isRecovered ? 1 : 0,
           'created_at': historyRecord.createdAt.toIso8601String(),
+          'updated_at': historyRecord.effectiveUpdatedAt.toIso8601String(),
+          'sync_state': 'pending',
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -317,20 +342,115 @@ class ClutterDatabaseService {
       'processing_history',
       orderBy: 'created_at DESC',
     );
-    return rows
-        .map(
-          (Map<String, Object?> row) => ProcessingRecord(
-            id: row['id'] as String,
-            title: row['title'] as String,
-            operationType: row['operation_type'] as String,
-            originalBytes: (row['original_bytes'] as num).toInt(),
-            processedBytes: (row['processed_bytes'] as num).toInt(),
-            isRecoverable: (row['is_recoverable'] as num).toInt() == 1,
-            isRecovered: (row['is_recovered'] as num).toInt() == 1,
-            createdAt: DateTime.parse(row['created_at'] as String),
-          ),
-        )
-        .toList(growable: false);
+    return rows.map(_rowToHistoryRecord).toList(growable: false);
+  }
+
+  Future<List<ProcessingRecord>> getPendingSyncHistory() async {
+    final List<Map<String, Object?>> rows = await _db.query(
+      'processing_history',
+      where: "sync_state = 'pending'",
+      orderBy: 'created_at ASC',
+    );
+    return rows.map(_rowToHistoryRecord).toList(growable: false);
+  }
+
+  Future<void> markHistorySynced(List<String> ids) async {
+    if (ids.isEmpty) return;
+    await _db.transaction((Transaction txn) async {
+      for (final String id in ids) {
+        await txn.update(
+          'processing_history',
+          <String, Object?>{'sync_state': 'synced'},
+          where: 'id = ?',
+          whereArgs: <Object?>[id],
+        );
+      }
+    });
+  }
+
+  /// Merges remote sync records into SQLite without duplicates and with
+  /// deterministic conflict resolution (local pending newer wins; recovery is monotonic).
+  Future<void> mergeRemoteSyncRecords(
+    List<ProcessingRecord> remoteRecords,
+  ) async {
+    if (remoteRecords.isEmpty) return;
+    await _db.transaction((Transaction txn) async {
+      for (final ProcessingRecord remote in remoteRecords) {
+        final List<Map<String, Object?>> existingRows = await txn.query(
+          'processing_history',
+          where: 'id = ?',
+          whereArgs: <Object?>[remote.id],
+          limit: 1,
+        );
+
+        if (existingRows.isEmpty) {
+          await txn.insert('processing_history', <String, Object?>{
+            'id': remote.id,
+            'media_id': null,
+            'title': remote.title,
+            'operation_type': remote.operationType,
+            'original_bytes': remote.originalBytes,
+            'processed_bytes': remote.processedBytes,
+            'is_recoverable': remote.isRecoverable ? 1 : 0,
+            'is_recovered': remote.isRecovered ? 1 : 0,
+            'created_at': remote.createdAt.toIso8601String(),
+            'updated_at': remote.effectiveUpdatedAt.toIso8601String(),
+            'sync_state': 'synced',
+          });
+          continue;
+        }
+
+        final Map<String, Object?> localRow = existingRows.first;
+        final ProcessingRecord local = _rowToHistoryRecord(localRow);
+        final String localSyncState =
+            localRow['sync_state'] as String? ?? 'pending';
+
+        final bool localPendingNewer =
+            localSyncState == 'pending' &&
+            local.effectiveUpdatedAt.isAfter(remote.effectiveUpdatedAt);
+
+        if (localPendingNewer) {
+          continue;
+        }
+
+        final bool mergedRecovered = local.isRecovered || remote.isRecovered;
+        final bool mergedRecoverable =
+            !mergedRecovered && remote.isRecoverable;
+
+        await txn.update(
+          'processing_history',
+          <String, Object?>{
+            'title': remote.title,
+            'operation_type': remote.operationType,
+            'original_bytes': remote.originalBytes,
+            'processed_bytes': remote.processedBytes,
+            'is_recoverable': mergedRecoverable ? 1 : 0,
+            'is_recovered': mergedRecovered ? 1 : 0,
+            'updated_at': remote.effectiveUpdatedAt.toIso8601String(),
+            'sync_state': 'synced',
+          },
+          where: 'id = ?',
+          whereArgs: <Object?>[remote.id],
+        );
+      }
+    });
+  }
+
+  ProcessingRecord _rowToHistoryRecord(Map<String, Object?> row) {
+    final String? updatedRaw = row['updated_at'] as String?;
+    return ProcessingRecord(
+      id: row['id'] as String,
+      title: row['title'] as String,
+      operationType: row['operation_type'] as String,
+      originalBytes: (row['original_bytes'] as num).toInt(),
+      processedBytes: (row['processed_bytes'] as num).toInt(),
+      isRecoverable: (row['is_recoverable'] as num).toInt() == 1,
+      isRecovered: (row['is_recovered'] as num).toInt() == 1,
+      createdAt: DateTime.parse(row['created_at'] as String),
+      updatedAt: updatedRaw == null || updatedRaw.isEmpty
+          ? null
+          : DateTime.tryParse(updatedRaw),
+    );
   }
 
   Future<void> insertHistoryRecord(ProcessingRecord record) async {
@@ -347,6 +467,8 @@ class ClutterDatabaseService {
           'is_recoverable': record.isRecoverable ? 1 : 0,
           'is_recovered': record.isRecovered ? 1 : 0,
           'created_at': record.createdAt.toIso8601String(),
+          'updated_at': record.effectiveUpdatedAt.toIso8601String(),
+          'sync_state': 'pending',
         },
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
@@ -357,7 +479,12 @@ class ClutterDatabaseService {
     await _db.transaction((Transaction txn) async {
       await txn.update(
         'processing_history',
-        <String, Object?>{'is_recovered': 1, 'is_recoverable': 0},
+        <String, Object?>{
+          'is_recovered': 1,
+          'is_recoverable': 0,
+          'updated_at': DateTime.now().toIso8601String(),
+          'sync_state': 'pending',
+        },
         where: 'id = ?',
         whereArgs: <Object?>[id],
       );

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
 import '../models/processing_record.dart';
 import '../services/backend_api_service.dart';
+import '../services/clutter_database_service.dart';
 import '../services/preferences_service.dart';
 import 'device_provider.dart';
 import 'processing_provider.dart';
@@ -120,15 +121,20 @@ class BackendSyncNotifier extends Notifier<BackendSyncState> {
       return;
     }
 
-    final List<ProcessingRecord> records = ref.read(processingHistoryProvider);
-    if (records.isNotEmpty) {
-      final conditions = ref.read(deviceStatusProvider).conditions;
-      final String deviceId =
-          '${conditions.manufacturer}-${conditions.model}'
-              .replaceAll(' ', '-')
-              .toLowerCase();
+    final ClutterDatabaseService? db = ref.read(clutterDatabaseProvider);
+    final List<ProcessingRecord> recordsToPush = db != null
+        ? await db.getPendingSyncHistory()
+        : ref.read(processingHistoryProvider);
+
+    final conditions = ref.read(deviceStatusProvider).conditions;
+    final String deviceId =
+        '${conditions.manufacturer}-${conditions.model}'
+            .replaceAll(' ', '-')
+            .toLowerCase();
+
+    if (recordsToPush.isNotEmpty) {
       final BackendResponse<Map<String, dynamic>> pushRes = await api
-          .pushSyncRecords(deviceId: deviceId, records: records);
+          .pushSyncRecords(deviceId: deviceId, records: recordsToPush);
       if (!pushRes.ok) {
         state = state.copyWith(
           isSyncing: false,
@@ -137,15 +143,53 @@ class BackendSyncNotifier extends Notifier<BackendSyncState> {
         );
         return;
       }
+      if (db != null) {
+        await db.markHistorySynced(
+          recordsToPush.map((ProcessingRecord r) => r.id).toList(),
+        );
+      }
+    }
+
+    final BackendResponse<Map<String, dynamic>> pullRes = await api
+        .pullSyncRecords(deviceId: deviceId, since: state.lastSyncAt);
+    if (pullRes.ok && pullRes.data != null && db != null) {
+      final List<dynamic> rawRemote =
+          pullRes.data!['records'] as List<dynamic>? ?? <dynamic>[];
+      final List<ProcessingRecord> remoteRecords = rawRemote
+          .map((dynamic row) {
+            final Map<String, dynamic> m = Map<String, dynamic>.from(
+              row as Map,
+            );
+            return ProcessingRecord(
+              id: m['record_id'] as String,
+              title: m['title'] as String,
+              operationType: m['operation_type'] as String,
+              originalBytes: (m['original_bytes'] as num).toInt(),
+              processedBytes: (m['processed_bytes'] as num).toInt(),
+              isRecoverable: (m['is_recoverable'] as num).toInt() == 1,
+              isRecovered: (m['is_recovered'] as num).toInt() == 1,
+              createdAt: DateTime.parse(m['created_at'] as String),
+              updatedAt: m['updated_at'] == null
+                  ? null
+                  : DateTime.tryParse(m['updated_at'] as String),
+            );
+          })
+          .toList(growable: false);
+      if (remoteRecords.isNotEmpty) {
+        await db.mergeRemoteSyncRecords(remoteRecords);
+        await ref
+            .read(processingHistoryProvider.notifier)
+            .reloadFromDatabase();
+      }
     }
 
     final DateTime now = DateTime.now();
     state = state.copyWith(
       isSyncing: false,
       lastSyncAt: now,
-      lastStatusMessage: records.isEmpty
-          ? 'Connected • No new records to sync'
-          : 'Synced ${records.length} records',
+      lastStatusMessage: recordsToPush.isEmpty
+          ? 'Connected • Up to date'
+          : 'Synced ${recordsToPush.length} metadata records',
     );
   }
 }

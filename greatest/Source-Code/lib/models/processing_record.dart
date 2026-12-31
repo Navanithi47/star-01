@@ -7,6 +7,7 @@ class ProcessingRecord {
     required this.originalBytes,
     required this.processedBytes,
     required this.createdAt,
+    this.updatedAt,
     this.isRecoverable = false,
     this.isRecovered = false,
   });
@@ -17,8 +18,11 @@ class ProcessingRecord {
   final int originalBytes;
   final int processedBytes;
   final DateTime createdAt;
+  final DateTime? updatedAt;
   final bool isRecoverable;
   final bool isRecovered;
+
+  DateTime get effectiveUpdatedAt => updatedAt ?? createdAt;
 
   int get savedBytes =>
       originalBytes > processedBytes ? originalBytes - processedBytes : 0;
@@ -26,6 +30,7 @@ class ProcessingRecord {
   ProcessingRecord copyWith({
     bool? isRecoverable,
     bool? isRecovered,
+    DateTime? updatedAt,
   }) {
     return ProcessingRecord(
       id: id,
@@ -34,6 +39,7 @@ class ProcessingRecord {
       originalBytes: originalBytes,
       processedBytes: processedBytes,
       createdAt: createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       isRecoverable: isRecoverable ?? this.isRecoverable,
       isRecovered: isRecovered ?? this.isRecovered,
     );
@@ -47,6 +53,7 @@ class ProcessingRecord {
       'originalBytes': originalBytes,
       'processedBytes': processedBytes,
       'createdAt': createdAt.toIso8601String(),
+      if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
       'isRecoverable': isRecoverable,
       'isRecovered': isRecovered,
     };
@@ -54,6 +61,7 @@ class ProcessingRecord {
 
   factory ProcessingRecord.fromJson(Map<String, dynamic> json) {
     final String? createdRaw = json['createdAt'] as String?;
+    final String? updatedRaw = json['updatedAt'] as String?;
     return ProcessingRecord(
       id: json['id'] as String? ?? '',
       title: json['title'] as String? ?? 'Processed file',
@@ -63,6 +71,7 @@ class ProcessingRecord {
       createdAt: createdRaw == null
           ? DateTime.now()
           : DateTime.tryParse(createdRaw) ?? DateTime.now(),
+      updatedAt: updatedRaw == null ? null : DateTime.tryParse(updatedRaw),
       isRecoverable: json['isRecoverable'] as bool? ?? false,
       isRecovered: json['isRecovered'] as bool? ?? false,
     );

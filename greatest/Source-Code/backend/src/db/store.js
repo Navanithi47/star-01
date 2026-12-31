@@ -49,6 +49,7 @@ export class ClutterServerStore {
         is_recoverable INTEGER NOT NULL DEFAULT 0,
         is_recovered INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
         synced_at TEXT NOT NULL,
         PRIMARY KEY (device_id, record_id)
       );
@@ -125,16 +126,21 @@ export class ClutterServerStore {
     const now = new Date().toISOString();
     const stmt = this.db.prepare(`
       INSERT INTO sync_records
-        (device_id, record_id, title, operation_type, original_bytes, processed_bytes, is_recoverable, is_recovered, created_at, synced_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (device_id, record_id, title, operation_type, original_bytes, processed_bytes, is_recoverable, is_recovered, created_at, updated_at, synced_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(device_id, record_id) DO UPDATE SET
         title = excluded.title,
         operation_type = excluded.operation_type,
         original_bytes = excluded.original_bytes,
         processed_bytes = excluded.processed_bytes,
-        is_recoverable = excluded.is_recoverable,
-        is_recovered = excluded.is_recovered,
+        is_recovered = MAX(sync_records.is_recovered, excluded.is_recovered),
+        is_recoverable = CASE
+          WHEN MAX(sync_records.is_recovered, excluded.is_recovered) = 1 THEN 0
+          ELSE excluded.is_recoverable
+        END,
+        updated_at = excluded.updated_at,
         synced_at = excluded.synced_at
+      WHERE excluded.updated_at >= sync_records.updated_at
     `);
 
     this.db.exec('BEGIN');
@@ -150,6 +156,7 @@ export class ClutterServerStore {
           rec.isRecoverable ? 1 : 0,
           rec.isRecovered ? 1 : 0,
           rec.createdAt,
+          rec.updatedAt ?? rec.createdAt,
           now
         );
       }

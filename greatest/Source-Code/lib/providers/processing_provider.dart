@@ -55,6 +55,10 @@ class ProcessingHistoryNotifier extends Notifier<List<ProcessingRecord>> {
     }
   }
 
+  Future<void> reloadFromDatabase() async {
+    await _loadFromDatabase();
+  }
+
   Future<void> addRecord(ProcessingRecord record) async {
     state = <ProcessingRecord>[record, ...state];
     await _database?.insertHistoryRecord(record);
