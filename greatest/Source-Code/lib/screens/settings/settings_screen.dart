@@ -167,6 +167,20 @@ class SettingsScreen extends ConsumerWidget {
                         .setEnabled(value);
                   },
                 ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.verified_user_outlined),
+                  title: const Text('Replace originals (Android prompt)'),
+                  subtitle: const Text(
+                    'Off keeps originals in Recovery. When on, requests OS confirmation after verification.',
+                  ),
+                  value: ref.watch(replaceOriginalsProvider),
+                  onChanged: (bool value) {
+                    ref
+                        .read(replaceOriginalsProvider.notifier)
+                        .setEnabled(value);
+                  },
+                ),
               ],
             ),
           ),

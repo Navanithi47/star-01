@@ -347,4 +347,20 @@ class DevicePlatformService {
       return const <String, int>{'queued': 0, 'running': 0};
     }
   }
+
+  /// Requests OS-authorized deletion via Android 11+ MediaStore.createDeleteRequest.
+  Future<bool> requestAuthorizedOriginalDelete(List<String> uris) async {
+    if (uris.isEmpty) return false;
+    try {
+      final bool? approved = await _channel.invokeMethod<bool>(
+        'requestAuthorizedOriginalDelete',
+        <String, Object?>{'uris': uris},
+      );
+      return approved ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
 }

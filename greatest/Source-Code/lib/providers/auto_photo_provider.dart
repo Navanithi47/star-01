@@ -185,3 +185,29 @@ class AutoPhotoMonitorNotifier extends Notifier<AutoPhotoMonitorState> {
     return true;
   }
 }
+
+final replaceOriginalsProvider =
+    NotifierProvider<ReplaceOriginalsNotifier, bool>(
+      ReplaceOriginalsNotifier.new,
+    );
+
+/// Explicit opt-in for requesting Android-authorized original replacement.
+/// Always defaults to false so originals are never silently removed.
+class ReplaceOriginalsNotifier extends Notifier<bool> {
+  late final SharedPreferences _preferences;
+
+  @override
+  bool build() {
+    _preferences = ref.watch(sharedPreferencesProvider);
+    return _preferences.getBool(AppConstants.replaceOriginalsStorageKey) ??
+        false;
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    await _preferences.setBool(
+      AppConstants.replaceOriginalsStorageKey,
+      enabled,
+    );
+    state = enabled;
+  }
+}

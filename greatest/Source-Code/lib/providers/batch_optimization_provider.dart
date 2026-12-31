@@ -9,6 +9,8 @@ import '../models/sqlite_models.dart';
 import '../services/adaptive_compression_engine.dart';
 import '../services/clutter_database_service.dart';
 import '../services/device_platform_service.dart';
+import '../services/safe_replacement_service.dart';
+import 'auto_photo_provider.dart';
 import 'device_provider.dart';
 import 'processing_provider.dart';
 
@@ -205,6 +207,16 @@ class BatchOptimizationNotifier extends Notifier<BatchOptimizationState> {
                 updatedAt: now,
               ),
             );
+
+        // Only request Android-authorized deletion if explicit replacement is enabled
+        // and the optimized copy passed full verification.
+        final bool replaceEnabled = ref.read(replaceOriginalsProvider);
+        if (SafeReplacementService.canRequestOriginalRemoval(
+          replacementExplicitlyEnabled: replaceEnabled,
+          optimizedResult: result,
+        )) {
+          await platform.requestAuthorizedOriginalDelete(<String>[item.uri]);
+        }
       } else {
         skipped++;
       }

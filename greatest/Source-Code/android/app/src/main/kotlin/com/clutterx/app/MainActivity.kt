@@ -1,6 +1,7 @@
 package com.clutterx.app
 
 import android.Manifest
+import android.app.Activity
 import android.app.ActivityManager
 import android.content.ContentResolver
 import android.content.ContentUris
@@ -49,9 +50,11 @@ class MainActivity : FlutterActivity() {
         private const val MEDIA_OBSERVER_CHANNEL = "com.clutterx.app/media_observer"
         private const val REQ_CAMERA = 1001
         private const val REQ_MEDIA = 1002
+        private const val REQ_DELETE_MEDIA = 1003
     }
 
     private var pendingResult: MethodChannel.Result? = null
+    private var pendingDeleteResult: MethodChannel.Result? = null
     private var pendingAction: String? = null
     private val mediaExecutor = Executors.newFixedThreadPool(2)
     private var mediaContentObserver: ContentObserver? = null
@@ -235,6 +238,10 @@ class MainActivity : FlutterActivity() {
                             }
                         }
                     }
+                    "requestAuthorizedOriginalDelete" -> {
+                        val uris = call.argument<List<String>>("uris") ?: emptyList()
+                        handleAuthorizedOriginalDelete(uris, result)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -334,6 +341,63 @@ class MainActivity : FlutterActivity() {
             pendingResult = null
             pendingAction = null
             result?.success(buildPermissionsStatus())
+        }
+    }
+
+    private fun handleAuthorizedOriginalDelete(
+        uriStrings: List<String>,
+        result: MethodChannel.Result
+    ) {
+        if (uriStrings.isEmpty()) {
+            result.success(false)
+            return
+        }
+        val uris = uriStrings.mapNotNull { runCatching { Uri.parse(it) }.getOrNull() }
+        if (uris.isEmpty()) {
+            result.success(false)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            if (pendingDeleteResult != null) {
+                result.error("BUSY", "Another deletion request is active.", null)
+                return
+            }
+            try {
+                pendingDeleteResult = result
+                val pendingIntent = MediaStore.createDeleteRequest(contentResolver, uris)
+                startIntentSenderForResult(
+                    pendingIntent.intentSender,
+                    REQ_DELETE_MEDIA,
+                    null,
+                    0,
+                    0,
+                    0
+                )
+            } catch (e: Exception) {
+                pendingDeleteResult = null
+                result.error("DELETE_REQUEST_ERROR", e.message, null)
+            }
+        } else {
+            mediaExecutor.execute {
+                var deletedCount = 0
+                for (uri in uris) {
+                    runCatching {
+                        deletedCount += contentResolver.delete(uri, null, null)
+                    }
+                }
+                runOnUiThread { result.success(deletedCount > 0) }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_DELETE_MEDIA) {
+            val result = pendingDeleteResult
+            pendingDeleteResult = null
+            result?.success(resultCode == Activity.RESULT_OK)
         }
     }
 
