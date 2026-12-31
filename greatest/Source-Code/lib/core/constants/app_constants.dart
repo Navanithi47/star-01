@@ -12,6 +12,8 @@ abstract final class AppConstants {
       'clutterx.processing_history.v1';
   static const String apiBaseUrlStorageKey = 'clutterx.api_base_url.v1';
   static const String offlineModeStorageKey = 'clutterx.offline_mode.v1';
+  static const String autoDetectPhotosStorageKey =
+      'clutterx.auto_detect_photos.v1';
 
   static const String defaultApiBaseUrl = String.fromEnvironment(
     'CLUTTERX_API_URL',

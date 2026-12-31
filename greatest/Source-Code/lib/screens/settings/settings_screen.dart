@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../models/device_status.dart';
+import '../../providers/auto_photo_provider.dart';
 import '../../providers/backend_sync_provider.dart';
 import '../../providers/clutter_providers.dart';
 import '../../providers/device_provider.dart';
@@ -18,6 +19,9 @@ class SettingsScreen extends ConsumerWidget {
     final ThemeMode themeMode = ref.watch(themeModeProvider);
     final DeviceStatusState deviceStatus = ref.watch(deviceStatusProvider);
     final BackendSyncState syncState = ref.watch(backendSyncProvider);
+    final AutoPhotoMonitorState autoPhotoState = ref.watch(
+      autoPhotoMonitorProvider,
+    );
     final TextTheme textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -146,6 +150,22 @@ class SettingsScreen extends ConsumerWidget {
                     onPressed: () =>
                         ref.read(deviceStatusProvider.notifier).refresh(),
                   ),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.auto_awesome_outlined),
+                  title: const Text('Auto-queue new photos'),
+                  subtitle: Text(
+                    autoPhotoState.queuedUris.isEmpty
+                        ? 'Detect new gallery photos via MediaStore'
+                        : '${autoPhotoState.queuedUris.length} new photos queued',
+                  ),
+                  value: autoPhotoState.enabled,
+                  onChanged: (bool value) {
+                    ref
+                        .read(autoPhotoMonitorProvider.notifier)
+                        .setEnabled(value);
+                  },
                 ),
               ],
             ),

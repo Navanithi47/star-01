@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.ExifInterface
@@ -15,6 +16,8 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
@@ -24,6 +27,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -34,6 +38,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.clutterx.app/device_platform"
+        private const val MEDIA_OBSERVER_CHANNEL = "com.clutterx.app/media_observer"
         private const val REQ_CAMERA = 1001
         private const val REQ_MEDIA = 1002
     }
@@ -41,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingAction: String? = null
     private val mediaExecutor = Executors.newFixedThreadPool(2)
+    private var mediaContentObserver: ContentObserver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -156,6 +162,35 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_OBSERVER_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    unregisterMediaObserver()
+                    if (events == null) return
+                    val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean, uri: Uri?) {
+                            super.onChange(selfChange, uri)
+                            mediaExecutor.execute {
+                                val latest = queryLatestImageItem()
+                                if (latest != null) {
+                                    runOnUiThread { events.success(latest) }
+                                }
+                            }
+                        }
+                    }
+                    contentResolver.registerContentObserver(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        true,
+                        observer
+                    )
+                    mediaContentObserver = observer
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    unregisterMediaObserver()
+                }
+            })
     }
 
     private fun handleCameraRequest(result: MethodChannel.Result) {
@@ -762,7 +797,24 @@ class MainActivity : FlutterActivity() {
 
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
+    private fun unregisterMediaObserver() {
+        mediaContentObserver?.let {
+            contentResolver.unregisterContentObserver(it)
+            mediaContentObserver = null
+        }
+    }
+
+    private fun queryLatestImageItem(): Map<String, Any?>? {
+        val page = queryMediaStorePage(limit = 1, offset = 0)
+        @Suppress("UNCHECKED_CAST")
+        val items = page["items"] as? List<Map<String, Any?>> ?: return null
+        val first = items.firstOrNull() ?: return null
+        if (first["mediaType"] != "image") return null
+        return first
+    }
+
     override fun onDestroy() {
+        unregisterMediaObserver()
         mediaExecutor.shutdown()
         super.onDestroy()
     }
